@@ -1,7 +1,7 @@
 import pandas as pd
 from ds3m.evaluation import interval_score, diebold_mariano
 from experiments.spy.evaluate_spy import PERIODS
-from ds3m.conformal import recalibrate
+from ds3m.conformal import recalibrate, aci
 
 SEEDS = [1, 2, 3, 4, 5]
 
@@ -68,3 +68,54 @@ for period, (start, end) in [("overall", (None, None))] + list(PERIODS.items()):
         ratios.append(ratio)
     print(f"{period:12s} | {sum(f_cov)/5:.3f}     | {sum(w_cov)/5:.3f}         | "
           f"{sum(r_cov)/5:.3f}     | {sum(ratios)/5:.3f}")
+
+BASELINES = [("GARCH-N", "garch_normal"), ("GARCH-t", "garch_t"),
+             ("GJR-N", "gjr_normal"), ("GJR-t", "gjr_t")]
+
+print("\nBaselines, fixed -> refit")
+print("Model    | Period       | coverage fixed -> refit | IS fixed -> refit | DM p")
+for model, file in BASELINES:
+    f_is, _ = scores(f"forecasts_{file}")
+    r_is, _ = scores(f"forecasts_refit_{file}")
+    f_cov = load(f"forecasts_{file}")["covered"]
+    r_cov = load(f"forecasts_refit_{file}")["covered"]
+    for period, (start, end) in [("overall", (None, None))] + list(PERIODS.items()):
+        _, _, p = diebold_mariano(r_is.loc[start:end].values, f_is.loc[start:end].values)
+        print(f"{model:8s} | {period:12s} | {f_cov.loc[start:end].mean():.3f} -> {r_cov.loc[start:end].mean():.3f}"
+              f"          | {f_is.loc[start:end].mean():.3f} -> {r_is.loc[start:end].mean():.3f}  | {p:.3f}")
+    print()
+
+for s in SEEDS:
+    df, _ = aci(load(f"calib_wide_nokl_seed{s}"), load(f"forecasts_refit_wide_nokl_seed{s}"))
+    df.to_csv(f"experiments/spy/conformal_aci_forecasts_refit_wide_nokl_seed{s}.csv")
+for model, file in BASELINES:
+    df, _ = aci(load(f"calib_{file}"), load(f"forecasts_refit_{file}"))
+    df.to_csv(f"experiments/spy/conformal_aci_forecasts_refit_{file}.csv")
+
+
+def compare(prefix, label):
+    print(f"\nRefit DS3M vs refit baselines ({label})")
+    print("Baseline | Period       | cov base | cov DS3M | IS base | IS DS3M | DS3M lower in | sig. better / worse")
+    d = {s: load(f"{prefix}forecasts_refit_wide_nokl_seed{s}") for s in SEEDS}
+    d_is = {s: scores(f"{prefix}forecasts_refit_wide_nokl_seed{s}")[0] for s in SEEDS}
+    for model, file in BASELINES:
+        b = load(f"{prefix}forecasts_refit_{file}")
+        b_is, _ = scores(f"{prefix}forecasts_refit_{file}")
+        for period, (start, end) in [("overall", (None, None))] + list(PERIODS.items()):
+            b_p = b_is.loc[start:end]
+            lower = better = worse = 0
+            for s in SEEDS:
+                diff, _, p = diebold_mariano(d_is[s].loc[start:end].values, b_p.values)
+                lower += diff < 0
+                better += (diff < 0) and (p < 0.05)
+                worse += (diff > 0) and (p < 0.05)
+            d_mean = sum(d_is[s].loc[start:end].mean() for s in SEEDS) / 5
+            d_cov = sum(d[s].loc[start:end, "covered"].mean() for s in SEEDS) / 5
+            print(f"{model:8s} | {period:12s} | {b.loc[start:end, 'covered'].mean():.3f}    | {d_cov:.3f}    | "
+                  f"{b_p.mean():.3f}  | {d_mean:.3f}  | {lower}/5           | {better} / {worse}")
+        print()
+
+
+compare("", "raw")
+compare("conformal_aci_", "ACI")
+

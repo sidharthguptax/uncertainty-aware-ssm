@@ -809,6 +809,104 @@ Only seed 2 is significant, and only with lags ≥ 3; seed 5 is borderline again
 
 ---
 
+## 18. Walk-forward refits: baselines, and refit DS³M vs refit baselines
+
+Scripts: `experiments/spy/garch_refit_spy.py` (yearly baseline refits), `experiments/spy/refit_analysis.py` (all refit comparisons; Section 16 covers its first three blocks). New files: `experiments/spy/forecasts_refit_{garch,gjr}_{normal,t}.csv`; `experiments/spy/conformal_aci_forecasts_refit_wide_nokl_seed{1..5}.csv`; `experiments/spy/conformal_aci_forecasts_refit_{garch,gjr}_{normal,t}.csv`.
+
+**Design** (as Section 15, with GJR added per Section 17)
+- GARCH-N, GARCH-t, GJR-N, GJR-t re-estimated at the start of each test year $Y = 2019, \dots, 2024$ on all data from 2000 to the end of $Y-1$; forecasts one step ahead for every day of $Y$; the six years joined into one 2019–2024 series per model. Parameters are frozen within a year; the volatility filter uses all returns up to the previous day, as in the fixed version.
+- The baselines' estimation data end the day before the forecast year, three years later than DS³M's training data (DS³M also needs a validation window). This favours the baselines, so any DS³M advantage is conservative.
+- Unlike DS³M, the 2019 baseline refit is not identical to the fixed model (estimation ends in 2018, not 2015).
+- Check: each refit series has exactly the dates of the fixed series (1,510 days; asserted in the script).
+- ACI on refit forecasts starts from each model's fixed 2016–2018 calibration scores (`calib_*.csv`), as recorded in Section 15, and then adapts online.
+- Comparisons: interval score ×100, HLN-corrected Diebold–Mariano with default lags; DS³M per seed (counts out of 5); baselines are deterministic (one test per model and period).
+
+**Baseline parameters across refit years** (returns in percent; year = forecast year, estimated on data to the end of the previous year)
+
+| Year | GARCH-N $\alpha$ / $\beta$ | GARCH-t $\alpha$ / $\beta$ / $\nu$ | GJR-N $\alpha$ / $\gamma$ / $\beta$ | GJR-t $\gamma$ / $\beta$ / $\nu$ |
+|---|---|---|---|---|
+| Fixed (to 2015) | 0.099 / 0.886 | 0.102 / 0.892 / 7.36 | 0.000 / 0.176 / 0.893 | 0.184 / 0.894 / 8.68 |
+| 2019 | 0.110 / 0.876 | 0.112 / 0.887 / 6.18 | 0.000 / 0.187 / 0.886 | 0.198 / 0.888 / 6.95 |
+| 2020 | 0.118 / 0.865 | 0.121 / 0.878 / 6.06 | 0.000 / 0.200 / 0.877 | 0.212 / 0.879 / 6.80 |
+| 2021 | 0.129 / 0.854 | 0.132 / 0.867 / 5.96 | 0.009 / 0.184 / 0.876 | 0.217 / 0.876 / 6.50 |
+| 2022 | 0.130 / 0.852 | 0.135 / 0.862 / 5.95 | 0.008 / 0.189 / 0.874 | 0.226 / 0.871 / 6.50 |
+| 2023 | 0.127 / 0.857 | 0.131 / 0.868 / 6.13 | 0.006 / 0.182 / 0.882 | 0.216 / 0.878 / 6.65 |
+| 2024 | 0.124 / 0.859 | 0.128 / 0.870 / 6.34 | 0.004 / 0.178 / 0.886 | 0.211 / 0.880 / 6.90 |
+
+- Volatility reacts faster in more recent data: $\alpha$ (or $\gamma$) up, $\beta$ down, persistence nearly unchanged.
+- Tails heavier than in the fixed fit ($\nu$ about 6 for GARCH-t, 6.5–7 for GJR-t), already in the 2019 refit, i.e. from 2016–2018 data (which include the February 2018 volatility spike), before COVID.
+- The crash did not increase estimated asymmetry under GJR-N: $\gamma$ falls (0.200 → 0.184) and $\alpha$ becomes slightly positive once 2020 enters the data, consistent with the large rebound days of March 2020. Under GJR-t, $\gamma$ rises slightly (0.212 → 0.226).
+
+**Baselines, fixed → refit** (interval score ×100; DM p-value of refit vs fixed)
+
+| Period | GARCH-N | GARCH-t | GJR-N | GJR-t |
+|---|---|---|---|---|
+| Overall | 4.673 → 4.650 (0.195) | 4.680 → 4.672 (0.614) | 4.553 → 4.540 (0.243) | 4.567 → 4.572 (0.673) |
+| 2019 | 3.504 → 3.476 (0.018) | 3.487 → 3.473 (0.351) | 3.376 → 3.350 (0.015) | 3.360 → 3.342 (0.211) |
+| 2020 | 7.699 → 7.535 (0.036) | 7.746 → 7.640 (0.152) | 7.418 → 7.297 (0.020) | 7.451 → 7.361 (0.085) |
+| COVID crash | 18.775 → 18.012 (0.011) | 18.952 → 18.405 (0.080) | 17.309 → 16.794 (0.003) | 17.371 → 16.920 (0.012) |
+| 2021 | 3.548 → 3.537 (0.478) | 3.546 → 3.540 (0.753) | 3.393 → 3.395 (0.822) | 3.396 → 3.400 (0.826) |
+| 2022 | 6.424 → 6.465 (0.186) | 6.445 → 6.488 (0.135) | 6.431 → 6.474 (0.048) | 6.465 → 6.561 (0.002) |
+| 2023–2024 | 3.423 → 3.437 (0.188) | 3.422 → 3.440 (0.150) | 3.344 → 3.356 (0.013) | 3.357 → 3.378 (0.044) |
+
+Coverage, fixed → refit: crash GARCH 0.800 → 0.820, GJR-N 0.860 → 0.880, GJR-t unchanged at 0.860; 2022 GJR-N 0.884 → 0.865, GJR-t 0.880 → 0.857; overall 0.909 → 0.909 (GARCH-N), 0.905 → 0.903 (GARCH-t), 0.909 → 0.903 (GJR-N), 0.903 → 0.895 (GJR-t).
+
+- **Crash: refitting helps every baseline by 3–4%**, significantly for GARCH-N, GJR-N and GJR-t, although the 2020 refit has not seen a crash (data to 2019). The gain comes from the faster reaction learned on 2016–2019 data.
+- **2022: refitting hurts GJR** (significantly), while it helped DS³M (Section 16). Possible mechanism, untested: the 2022 refit includes 2020, whose rebounds lower $\beta$ (GJR-t 0.894 → 0.871); a less persistent model fits a persistent bear market worse.
+- **2023–2024:** small significant worsening for GJR (about 0.5%).
+- **Overall:** no baseline changes significantly. Yearly refitting is not a free improvement: it trades faster crash response for lower persistence.
+
+**Refit DS³M vs refit baselines, raw forecasts** (cell: baseline IS · DS³M lower in · significantly better / worse)
+
+| Period | DS³M IS | vs GARCH-N | vs GARCH-t | vs GJR-N | vs GJR-t |
+|---|---|---|---|---|---|
+| Overall | 4.537 | 4.650 · 5/5 · 2/0 | 4.672 · 5/5 · 3/0 | 4.540 · 4/5 · 0/0 | 4.572 · 4/5 · 0/0 |
+| 2019 | 3.191 | 3.476 · 5/5 · 5/0 | 3.473 · 5/5 · 5/0 | 3.350 · 5/5 · 3/0 | 3.342 · 5/5 · 3/0 |
+| 2020 | 7.287 | 7.535 · 4/5 · 0/0 | 7.640 · 4/5 · 1/0 | 7.297 · 4/5 · 0/0 | 7.361 · 4/5 · 0/0 |
+| COVID crash | 16.753 | 18.012 · 4/5 · 1/0 | 18.405 · 5/5 · 1/0 | 16.794 · 3/5 · 0/0 | 16.920 · 3/5 · 0/0 |
+| 2021 | 3.290 | 3.537 · 5/5 · 5/0 | 3.540 · 5/5 · 5/0 | 3.395 · 5/5 · 2/0 | 3.400 · 5/5 · 2/0 |
+| 2022 | 6.635 | 6.465 · 0/5 · 0/0 | 6.488 · 0/5 · 0/0 | 6.474 · 0/5 · 0/0 | 6.561 · 2/5 · 0/0 |
+| 2023–2024 | 3.403 | 3.437 · 5/5 · 0/0 | 3.440 · 5/5 · 0/0 | 3.356 · 0/5 · 0/0 | 3.378 · 0/5 · 0/0 |
+
+**Refit DS³M vs refit baselines, after ACI** (same layout)
+
+| Period | DS³M IS | vs GARCH-N | vs GARCH-t | vs GJR-N | vs GJR-t |
+|---|---|---|---|---|---|
+| Overall | 4.569 | 4.664 · 5/5 · 1/0 | 4.695 · 5/5 · 3/0 | 4.564 · 4/5 · 0/0 | 4.613 · 4/5 · 0/0 |
+| 2019 | 3.217 | 3.407 · 5/5 · 3/0 | 3.434 · 5/5 · 4/0 | 3.320 · 5/5 · 1/0 | 3.342 · 5/5 · 2/0 |
+| 2020 | 7.298 | 7.612 · 4/5 · 0/0 | 7.705 · 5/5 · 2/0 | 7.339 · 4/5 · 0/0 | 7.441 · 4/5 · 0/0 |
+| COVID crash | 16.396 | 18.546 · 5/5 · 3/0 | 18.708 · 5/5 · 3/0 | 17.036 · 4/5 · 0/0 | 17.216 · 4/5 · 1/0 |
+| 2021 | 3.327 | 3.519 · 5/5 · 3/0 | 3.554 · 5/5 · 3/0 | 3.410 · 5/5 · 0/0 | 3.427 · 5/5 · 0/0 |
+| 2022 | 6.713 | 6.532 · 0/5 · 0/0 | 6.533 · 0/5 · 0/0 | 6.531 · 0/5 · 0/1 | 6.597 · 1/5 · 0/0 |
+| 2023–2024 | 3.423 | 3.451 · 4/5 · 0/0 | 3.465 · 5/5 · 0/0 | 3.386 · 0/5 · 0/0 | 3.430 · 3/5 · 0/0 |
+
+Coverage after ACI: DS³M (mean of 5 seeds) overall 0.900, crash 0.840, 2022 0.900; crash GARCH-N 0.800, GARCH-t 0.820, GJR-N 0.840, GJR-t 0.860; 2022 GARCH-N 0.880, GARCH-t 0.892, GJR-N 0.869, GJR-t 0.873; overall 0.898–0.900 for all baselines. In 2022 DS³M + ACI covers more than GJR but scores worse: wider, not better placed.
+
+Refit DS³M + ACI has the lowest crash interval score of any configuration evaluated (16.40; fixed DS³M + ACI 16.83, refit GJR-N raw 16.79).
+
+**Summary against the strongest baseline, GJR-N, in all four settings** (GJR-N IS vs DS³M IS; DS³M seeds significantly better / worse)
+
+| Period | Fixed, raw | Fixed, ACI | Refit, raw | Refit, ACI |
+|---|---|---|---|---|
+| Overall | 4.553 vs 4.571 (0/0) | 4.569 vs 4.592 (0/0) | 4.540 vs 4.537 (0/0) | 4.564 vs 4.569 (0/0) |
+| 2019 | 3.376 vs 3.183 (5/0) | 3.323 vs 3.211 (2/0) | 3.350 vs 3.191 (3/0) | 3.320 vs 3.217 (1/0) |
+| COVID crash | 17.309 vs 17.225 (0/0) | 17.595 vs 16.827 (1/0) | 16.794 vs 16.753 (0/0) | 17.036 vs 16.396 (0/0) |
+| 2022 | 6.431 vs 6.696 (0/2) | 6.491 vs 6.748 (0/3) | 6.474 vs 6.635 (0/0) | 6.531 vs 6.713 (0/1) |
+
+**Findings**
+- **Under yearly refitting of every model**, DS³M is never significantly worse than any baseline in any period without recalibration, and significantly worse in one seed only once after ACI (2022 vs GJR-N). With fixed models it was significantly worse in 2022 in 2–3 seeds.
+- **Against GARCH(1,1)**, refit DS³M is better overall (1–3 seeds significant), in calm years (2019, 2021: 3–5 seeds) and, after ACI, in the crash (3/5).
+- **Against GJR**, refit DS³M is tied overall and in the crash, better in calm years (2019: 1–3 seeds; 2021: 0–2), and worse but not significantly in 2022 and 2023–2024.
+- **Main empirical result (all four settings):** DS³M is never better than GJR-GARCH overall. It is consistently better in calm periods and consistently worse in the persistent 2022 regime; refitting reduces the 2022 gap from significant to mostly not significant. In the crash it is numerically better after ACI but almost never significantly. The deep regime-switching model matches, but does not beat, a one-parameter leverage extension of GARCH.
+
+**Caveats**
+- Many tests (4 baselines × 2 methods × 7 periods × 5 seeds); direction consistent across seeds carries more weight than single p-values.
+- One crash (50 days) and one persistent bear market.
+- ACI on refit forecasts starts from the fixed models' calibration scores; with $\gamma = 0.005$ the starting point matters mainly in the first months of 2019.
+- Kupiec and Christoffersen tests on the refit forecasts not yet computed.
+
+---
+
 ## Open questions and pending experiments
 
 - **Ablation closed** (Section 12); selected configuration C5.
@@ -821,6 +919,7 @@ Only seed 2 is significant, and only with lags ≥ 3; seed 5 is borderline again
 - **Regime collapse:** is it robust? Variants to test — longer training to convergence; the paper's $\Gamma$ parameterisation without the 0.5 floor; $K = 3$ and $K = 4$ (classical Markov-switching studies find 2–4 regimes for equity returns: Turner, Startz & Nelson 1989; Ang & Bekaert 2002; Guidolin & Timmermann 2005, 2007; Maheu, McCurdy & Song 2012). $K$ to be chosen on validation predictive log-likelihood only.
 - **ACI / AgACI** (Gibbs & Candès 2021; Zaffran et al. 2022) on DS³M and GARCH: does online adjustment repair crash-period coverage? Requires saving DS³M's Monte Carlo samples.
 - **99% intervals** to test tail shape; requires ≥1,000 Monte Carlo samples for DS³M.
-- **Fixed model vs walk-forward refits:** DS³M part done (Section 16). Pending: GARCH-N/t and GJR-N/t re-estimated yearly; refit DS³M vs refit baselines (interval score, DM); ACI on refit forecasts; Kupiec/Christoffersen on refits.
+- **Fixed model vs walk-forward refits:** done (Sections 16 and 18). Pending: Kupiec/Christoffersen on the refit forecasts.
+- **Why refitting hurts GJR in 2022** (Section 18): test whether the lower $\beta$ after 2020 enters the estimation data explains it.
 - **DS³M news-impact check** (Section 17): does DS³M's predicted interval width respond asymmetrically to the sign of the previous return?
 - Learned $\Gamma$ is now saved next to the model weights (`*_gamma.json`) for all new runs.
