@@ -621,6 +621,8 @@ The crash result does not depend on the lag choice: seeds 2, 3 and 5 are signifi
 - One crash and one bear market.
 - Not yet established why DS³M loses in 2022 (wider intervals vs larger misses): to be decomposed.
 
+**Qualified by Section 17.** Against GJR-GARCH, the leverage-aware classical baseline added afterwards, the COVID-crash advantage is no longer significant (1 of 5 seeds). The findings above hold against symmetric GARCH(1,1).
+
 ---
 
 ## 15. Fixed model vs walk-forward refits: design (recorded before running)
@@ -710,10 +712,107 @@ Within a seed, $\Gamma_{11}$ moves by 0.004–0.12 across refit years; across se
 
 ---
 
+## 17. GJR-GARCH baseline: a leverage-aware classical benchmark
+
+Scripts: `experiments/spy/garch_spy.py` (new arguments `o` and `fit_end`), `experiments/spy/calib_forecasts.py`, `experiments/spy/conformal_spy.py`, `experiments/spy/interval_score_spy.py` (baselines collected in `BASELINES`). New files: `experiments/spy/forecasts_gjr_{normal,t}.csv`, `experiments/spy/calib_gjr_{normal,t}.csv`, `experiments/spy/conformal_{split,aci}_forecasts_gjr_{normal,t}.csv`; GJR rows added to `experiments/spy/conformal_results.csv`.
+
+**Why it was added (decided before any GJR result was seen).** The supervisor asked whether the GARCH baselines are benchmarked in the literature. GARCH(1,1) is the standard reference (Hansen & Lunde, 2005: no evidence that it is outperformed on exchange rates), but the same study finds it clearly inferior to models with a leverage effect on equity (IBM) returns. For an equity index, GJR-GARCH (Glosten, Jagannathan & Runkle, 1993) is therefore the stronger classical baseline. Added on that argument alone; not part of the original design.
+
+**Model.** $\sigma_t^2 = \omega + \alpha a_{t-1}^2 + \gamma a_{t-1}^2 \mathbb{1}\{a_{t-1} < 0\} + \beta \sigma_{t-1}^2$, with $a_{t-1}$ the previous return minus the constant mean. $\gamma = 0$ gives GARCH(1,1). Same protocol as Section 6: estimated on 2000–2015, frozen, one-step-ahead forecasts; Gaussian (GJR-N) and Student-t (GJR-t) innovations.
+
+**Checks.** With `o = 0` the extended function reproduces the Section 6 parameters and forecast files exactly; re-running the calibration-period script reproduces the DS³M and GARCH calibration files exactly; the GARCH rows of the interval-score comparison reproduce Section 14 to the last digit.
+
+**Fitted parameters** (returns in percent; persistence $\alpha + \beta + \gamma/2$)
+
+| | $\mu$ | $\omega$ | $\alpha$ | $\gamma$ | $\beta$ | Persistence | $\nu$ |
+|---|---|---|---|---|---|---|---|
+| GJR-N | 0.0153 | 0.0211 | 0.0000 | 0.1762 | 0.8934 | 0.981 | — |
+| GJR-t | 0.0392 | 0.0166 | 0.0000 | 0.1835 | 0.8938 | 0.986 | 8.68 |
+
+- $\alpha$ at its lower bound and $\gamma \approx 0.18$: volatility responds only to negative returns, the standard result for the S&P 500. With a parameter on the boundary the usual standard errors are unreliable; the forecasts are unaffected.
+- $\nu$ rises from 7.36 (GARCH-t) to 8.68: part of the apparent tail heaviness under symmetric GARCH is asymmetry.
+
+**Coverage** (90% intervals)
+
+| Period | GARCH-N | GARCH-t | GJR-N | GJR-t | C5 raw (5 seeds) | C5 + ACI (5 seeds) |
+|---|---|---|---|---|---|---|
+| Overall | 0.909 | 0.905 | 0.909 | 0.903 | 0.877 | 0.899 |
+| 2019 | 0.944 | 0.937 | 0.944 | 0.933 | — | — |
+| 2020 | 0.901 | 0.897 | 0.909 | 0.897 | — | — |
+| COVID crash | 0.800 | 0.800 | **0.860** | **0.860** | 0.804 | 0.852 |
+| 2021 | 0.921 | 0.917 | 0.913 | 0.905 | — | — |
+| 2022 | 0.865 | 0.861 | 0.884 | 0.880 | 0.859 | 0.891 |
+| 2023–2024 | 0.912 | 0.908 | 0.902 | 0.902 | — | — |
+
+Mean width in the crash: GJR-N 0.121, GJR-t 0.121 (GARCH 0.116–0.117). GJR covers 43 of 50 crash days against GARCH's 40, with intervals about 4% wider, and is slightly narrower than GARCH in calm years.
+
+**Conformal recalibration** (calibration period 2016–2018, as Section 13)
+
+| Model | Calib. coverage | Split $q$ | Method | Overall | Crash | 2022 | Kupiec $p$ | Christoffersen $p$ |
+|---|---|---|---|---|---|---|---|---|
+| GJR-N | 0.944 | 0.863 | raw | 0.909 | 0.86 | 0.884 | 0.223 | 0.434 |
+| | | | split | 0.857 | 0.78 | 0.801 | 0.000 | 0.292 |
+| | | | ACI | 0.899 | 0.84 | 0.873 | 0.932 | 0.929 |
+| GJR-t | 0.936 | 0.888 | raw | 0.903 | 0.86 | 0.880 | 0.666 | 0.970 |
+| | | | split | 0.862 | 0.80 | 0.813 | 0.000 | 0.302 |
+| | | | ACI | 0.899 | 0.84 | 0.880 | 0.864 | 0.884 |
+
+- GJR without recalibration passes both coverage tests over the full test period; it is the best-calibrated model before recalibration.
+- Split conformal degrades GJR as it did GARCH and DS³M (Section 13): the calm calibration period gives $q < 1$, which shrinks test intervals. The non-exchangeability finding now holds for three model classes.
+- ACI does not help GJR in the crash (0.86 → 0.84, one day): its raw intervals already adapt quickly, leaving little to correct. In the crash, C5 + ACI (0.852) and GJR (0.84–0.86) are within one day of each other.
+
+**Interval score: C5 vs GJR** (×100, lower is better; HLN-corrected Diebold–Mariano per seed, default lags; counts out of 5 seeds)
+
+| Comparison | Period | GJR | C5 | C5 lower in | Significantly better / worse |
+|---|---|---|---|---|---|
+| Raw vs GJR-N | Overall | 4.553 | 4.571 | 2/5 | 0 / 0 |
+| | 2019 | 3.376 | 3.183 | 5/5 | 5 / 0 |
+| | COVID crash | 17.309 | 17.225 | 3/5 | 0 / 0 |
+| | 2022 | 6.431 | 6.696 | 0/5 | 0 / 2 |
+| Raw vs GJR-t | Overall | 4.567 | 4.571 | 3/5 | 0 / 0 |
+| | 2019 | 3.360 | 3.183 | 5/5 | 3 / 0 |
+| | COVID crash | 17.371 | 17.225 | 3/5 | 0 / 0 |
+| | 2022 | 6.465 | 6.696 | 0/5 | 0 / 2 |
+| ACI vs GJR-N + ACI | Overall | 4.569 | 4.592 | 3/5 | 0 / 0 |
+| | 2019 | 3.323 | 3.211 | 5/5 | 2 / 0 |
+| | COVID crash | 17.595 | 16.827 | 4/5 | 1 / 0 |
+| | 2022 | 6.491 | 6.748 | 0/5 | 0 / 3 |
+| ACI vs GJR-t + ACI | Overall | 4.599 | 4.592 | 3/5 | 0 / 0 |
+| | 2019 | 3.340 | 3.211 | 5/5 | 2 / 0 |
+| | COVID crash | 17.649 | 16.827 | 4/5 | 1 / 0 |
+| | 2022 | 6.515 | 6.748 | 0/5 | 0 / 2 |
+
+**Robustness to the lag choice** (COVID crash, after ACI; DM p-values over 0, 3, 6 and 10 lags)
+
+| Seed | vs GJR-N + ACI | vs GJR-t + ACI |
+|---|---|---|
+| 1 | 0.80–0.84 | 0.79–0.83 |
+| 2 | 0.010–0.074 | 0.004–0.064 |
+| 3 | 0.17–0.38 | 0.21–0.40 |
+| 4 | 0.25–0.37 | 0.35–0.43 |
+| 5 | 0.09–0.13 | 0.04–0.10 |
+
+Only seed 2 is significant, and only with lags ≥ 3; seed 5 is borderline against GJR-t at 6–10 lags; the others are not close.
+
+**Findings**
+- **COVID crash: no significant DS³M advantage over GJR.** C5 + ACI scores about 4–5% lower than GJR + ACI (16.8 vs 17.6) in 4/5 seeds, but is significant in only one seed. Against GJR without recalibration (17.3) the gap is about 3%. The robust crash advantage of Section 14 (13% lower, 3–4 of 5 seeds significant) holds against symmetric GARCH only.
+- **Calm 2019: DS³M better**, in all five seeds against every GJR variant; significant in 5/5 (raw vs GJR-N), 3/5 (raw vs GJR-t) and 2/5 (after ACI).
+- **2022: GJR better**, lower than C5 in all five seeds; C5 significantly worse in 2–3 seeds.
+- **Overall: tie.** Means within 0.03, no seed significant in either direction.
+- **Interpretation (hypothesis, untested).** Much of DS³M's crash advantage over GARCH may come from reacting more strongly to falls than to rises, which GJR captures with the single parameter $\gamma$. Testable by checking whether DS³M's predicted interval width responds asymmetrically to the sign of the previous return (a news-impact curve for DS³M).
+- **Consequence for Section 14's hypothesis** (DS³M better under abrupt breaks, GARCH under persistent regimes): the abrupt-break part does not hold against GJR. What remains is that DS³M is better in calm periods and worse in the persistent 2022 regime, against both classical baselines.
+- **Consequence for the refit comparison** (Section 15): the yearly GARCH counterpart will include GJR-N and GJR-t as well.
+
+**Caveats**
+- Adds 2 baselines × 2 methods × 4 periods × 5 seeds tests to Section 14's set; consistency across seeds carries more weight than single p-values.
+- One crash with 50 trading days: one day of coverage is 0.02.
+
+---
+
 ## Open questions and pending experiments
 
 - **Ablation closed** (Section 12); selected configuration C5.
-- **Why DS³M loses in 2022:** decompose the interval score into width and miss penalty by period.
+- **Why DS³M loses in 2022** (to both GARCH and GJR): decompose the interval score into width and miss penalty by period.
 - **Abrupt vs persistent regimes:** test the Section 14 hypothesis on further episodes (other assets, longer histories).
 - **AgACI** (Zaffran et al., 2022) to remove the dependence on $\gamma$.
 - **Regime usage:** posterior regime probabilities over the test period, to replace the majority-vote collapse metric.
@@ -722,5 +821,6 @@ Within a seed, $\Gamma_{11}$ moves by 0.004–0.12 across refit years; across se
 - **Regime collapse:** is it robust? Variants to test — longer training to convergence; the paper's $\Gamma$ parameterisation without the 0.5 floor; $K = 3$ and $K = 4$ (classical Markov-switching studies find 2–4 regimes for equity returns: Turner, Startz & Nelson 1989; Ang & Bekaert 2002; Guidolin & Timmermann 2005, 2007; Maheu, McCurdy & Song 2012). $K$ to be chosen on validation predictive log-likelihood only.
 - **ACI / AgACI** (Gibbs & Candès 2021; Zaffran et al. 2022) on DS³M and GARCH: does online adjustment repair crash-period coverage? Requires saving DS³M's Monte Carlo samples.
 - **99% intervals** to test tail shape; requires ≥1,000 Monte Carlo samples for DS³M.
-- **Fixed model vs walk-forward refits:** DS³M part done (Section 16). Pending: GARCH-N/GARCH-t re-estimated yearly; refit DS³M vs refit GARCH (interval score, DM); ACI on refit forecasts; Kupiec/Christoffersen on refits.
+- **Fixed model vs walk-forward refits:** DS³M part done (Section 16). Pending: GARCH-N/t and GJR-N/t re-estimated yearly; refit DS³M vs refit baselines (interval score, DM); ACI on refit forecasts; Kupiec/Christoffersen on refits.
+- **DS³M news-impact check** (Section 17): does DS³M's predicted interval width respond asymmetrically to the sign of the previous return?
 - Learned $\Gamma$ is now saved next to the model weights (`*_gamma.json`) for all new runs.

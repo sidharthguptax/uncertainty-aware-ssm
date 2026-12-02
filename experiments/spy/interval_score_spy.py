@@ -11,6 +11,8 @@ PERIODS = {
 }
 SEEDS = [1, 2, 3, 4, 5]
 
+BASELINES = [("GARCH-N", "forecasts_garch_normal"), ("GARCH-t", "forecasts_garch_t"),
+             ("GJR-N", "forecasts_gjr_normal"), ("GJR-t", "forecasts_gjr_t")]
 
 def scores(name):
     df = pd.read_csv(f"experiments/spy/{name}.csv", index_col=0, parse_dates=True)
@@ -19,7 +21,7 @@ def scores(name):
 
 for method, prefix in [("raw", ""), ("ACI", "conformal_aci_")]:
     c5 = {s: scores(f"{prefix}forecasts_wide_nokl_seed{s}") for s in SEEDS}
-    for garch_name, garch_file in [("GARCH-N", "forecasts_garch_normal"), ("GARCH-t", "forecasts_garch_t")]:
+    for garch_name, garch_file in BASELINES:
         g = scores(prefix + garch_file)
         print(f"\n=== {method}: C5 vs {garch_name} (mean interval score x100, lower is better) ===")
         for period, (start, end) in PERIODS.items():
@@ -36,7 +38,7 @@ for method, prefix in [("raw", ""), ("ACI", "conformal_aci_")]:
 
 print("\n=== Lag sensitivity, ACI, COVID crash: DM p-values for seeds 1-5 ===")
 start, end = PERIODS["COVID crash"]
-for garch_name, garch_file in [("GARCH-N", "forecasts_garch_normal"), ("GARCH-t", "forecasts_garch_t")]:
+for garch_name, garch_file in BASELINES:
     g_p = scores("conformal_aci_" + garch_file).loc[start:end]
     for lags in [0, 3, 6, 10]:
         ps = [diebold_mariano(scores(f"conformal_aci_forecasts_wide_nokl_seed{s}").loc[start:end].values,

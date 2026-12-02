@@ -7,6 +7,8 @@ from ds3m.evaluation import kupiec, christoffersen
 MODELS = {
     "GARCH-N": ("calib_garch_normal", "forecasts_garch_normal"),
     "GARCH-t": ("calib_garch_t", "forecasts_garch_t"),
+    "GJR-N": ("calib_gjr_normal", "forecasts_gjr_normal"),
+    "GJR-t": ("calib_gjr_t", "forecasts_gjr_t"),
 }
 for seed in range(1, 6):
     MODELS[f"C5 s{seed}"] = (f"calib_wide_nokl_seed{seed}", f"forecasts_wide_nokl_seed{seed}")
