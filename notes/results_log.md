@@ -643,6 +643,73 @@ Script: `experiments/spy/run_refits_spy.py`. Output: `experiments/spy/forecasts_
 
 ---
 
+## 16. Fixed model vs walk-forward refits: DS³M results
+
+Script: `experiments/spy/refit_analysis.py`. Inputs: `experiments/spy/forecasts_wide_nokl_seed{1..5}.csv` (fixed C5) and `experiments/spy/forecasts_refit_wide_nokl_seed{1..5}.csv` (yearly refits, design in Section 15). Each refit seed is compared with the fixed model of the same seed. This section compares DS³M with itself only; the comparison with GARCH needs GARCH re-estimated on the same yearly schedule (pending).
+
+**Reproducibility check.** The 2019 refit uses the fixed model's split and seed and reproduces its learned $\Gamma$ exactly in all five seeds. Differences in 2019 therefore come only from Monte Carlo noise (a different draw of the 200 samples), so the 2019 row is the noise yardstick for the other rows.
+
+**Coverage** (90% intervals; mean ± std over seeds 1–5)
+
+| Period | Fixed | Refit | Refit higher in |
+|---|---|---|---|
+| Overall | 0.877 ± 0.011 | 0.888 ± 0.009 | 4/5 |
+| 2019 | 0.901 ± 0.015 | 0.907 ± 0.009 | 4/5 |
+| 2020 | 0.856 ± 0.021 | 0.851 ± 0.016 | 1/5 |
+| COVID crash | 0.804 ± 0.038 | 0.808 ± 0.050 | 3/5 |
+| 2021 | 0.890 ± 0.012 | 0.893 ± 0.013 | 3/5 |
+| 2022 | 0.859 ± 0.010 | 0.885 ± 0.008 | 5/5 |
+| 2023–2024 | 0.877 ± 0.011 | 0.895 ± 0.018 | 4/5 |
+
+**Width and interval score** (mean over seeds; interval score ×100 as in Section 14; Diebold–Mariano refit vs fixed per seed, HLN-corrected, 5%)
+
+| Period | Width fixed | Width refit | IS fixed | IS refit | Refit lower in | Significantly better / worse |
+|---|---|---|---|---|---|---|
+| Overall | 0.0319 | 0.0326 | 4.571 | 4.537 | 4/5 | 1 / 0 |
+| 2019 | 0.0244 | 0.0245 | 3.183 | 3.191 | 2/5 | 0 / 0 |
+| 2020 | 0.0458 | 0.0454 | 7.394 | 7.287 | 5/5 | 0 / 0 |
+| COVID crash | 0.0962 | 0.0975 | 17.225 | 16.753 | 4/5 | 0 / 0 |
+| 2021 | 0.0239 | 0.0241 | 3.347 | 3.290 | 4/5 | 0 / 0 |
+| 2022 | 0.0484 | 0.0494 | 6.696 | 6.635 | 4/5 | 0 / 0 |
+| 2023–2024 | 0.0244 | 0.0262 | 3.398 | 3.403 | 2/5 | 0 / 0 |
+
+**Width-matched check.** To separate extra width from better placement, the fixed model's intervals were widened uniformly around their own centres (`recalibrate` from `ds3m/conformal.py`) by the ratio of refit to fixed mean width, per seed and period, and coverage recomputed. If the widened fixed model matches refit's coverage, the gain is explained by width alone.
+
+| Period | Fixed | Fixed widened to refit width | Refit | Width ratio |
+|---|---|---|---|---|
+| Overall | 0.877 | 0.884 | 0.888 | 1.024 |
+| 2019 | 0.901 | 0.902 | 0.907 | 1.003 |
+| 2020 | 0.856 | 0.854 | 0.851 | 0.992 |
+| COVID crash | 0.804 | 0.804 | 0.808 | 1.014 |
+| 2021 | 0.890 | 0.892 | 0.893 | 1.009 |
+| 2022 | 0.859 | 0.867 | 0.885 | 1.023 |
+| 2023–2024 | 0.877 | 0.898 | 0.895 | 1.074 |
+
+"Placement" here means everything except average width: refit can move interval centres and redistribute width across days.
+
+**Interpretation**
+- Refitting never makes DS³M significantly worse, in any period or seed. Interval scores are lower in most periods, but only one seed's improvement is significant (overall), none within a period.
+- **2022: mostly earned.** Coverage rises 0.859 → 0.885 in 5/5 seeds. Uniform widening to the same mean width gives only 0.867, so about 0.018 of the 0.026 gain (≈70%) comes from placement, consistent with the slightly lower interval score. In absolute terms the gain is modest: 0.018 of ≈250 trading days is about 4–5 extra days covered per seed.
+- **2023–2024: bought with width.** Width +7%, interval score flat; the width-matched fixed model reaches 0.898, at least as high as refit. Plausible cause: the 2023 and 2024 refits validate on windows containing 2022 and learn wider intervals for a calmer period.
+- **COVID crash: unchanged**, as predicted in Section 15. Width-matched coverage equals fixed coverage (0.804); one more year of pre-crash training data cannot teach the model about a crash.
+- **2019 noise yardstick:** differences of about ±0.01 in interval score and ±0.005 in coverage are Monte Carlo noise; 2019 shows no significant seed.
+- **Against the prediction:** the crash part was confirmed. The benefit was expected mainly in 2023–2024; it appeared most clearly in 2022 instead, and the 2023–2024 coverage gain turned out to be width only.
+- **Conclusion:** yearly walk-forward refitting partly addresses the time-homogeneity assumption on $\Gamma$ (it helps in a new persistent volatility regime, 2022) but does not solve it: it cannot anticipate abrupt events and can over-widen afterwards. Reported as committed in Section 15.
+
+**Learned $\Gamma$ across refits** (from `experiments/spy/ds3m_spy_refit{year}_seed{seed}_gamma.json`; range over the six refit years per seed)
+
+| Seed | $\Gamma_{11}$ range | $\Gamma_{22}$ range |
+|---|---|---|
+| 1 | 0.773–0.811 | 0.600–0.646 |
+| 2 | 0.909–0.913 | 0.584–0.602 |
+| 3 | 0.773–0.858 | 0.644–0.755 |
+| 4 | 0.845–0.910 | 0.591–0.712 |
+| 5 | 0.603–0.723 | 0.644–0.738 |
+
+Within a seed, $\Gamma_{11}$ moves by 0.004–0.12 across refit years; across seeds in the same year it spans 0.19–0.31 (e.g. 2019: 0.649–0.909). So for regime 1 the seed determines the learned persistence more than the data window does. For $\Gamma_{22}$ the within-seed and across-seed spreads are similar (≈0.02–0.12 vs ≈0.06–0.17), so the observation holds for regime 1 only.
+
+---
+
 ## Open questions and pending experiments
 
 - **Ablation closed** (Section 12); selected configuration C5.
@@ -655,5 +722,5 @@ Script: `experiments/spy/run_refits_spy.py`. Output: `experiments/spy/forecasts_
 - **Regime collapse:** is it robust? Variants to test — longer training to convergence; the paper's $\Gamma$ parameterisation without the 0.5 floor; $K = 3$ and $K = 4$ (classical Markov-switching studies find 2–4 regimes for equity returns: Turner, Startz & Nelson 1989; Ang & Bekaert 2002; Guidolin & Timmermann 2005, 2007; Maheu, McCurdy & Song 2012). $K$ to be chosen on validation predictive log-likelihood only.
 - **ACI / AgACI** (Gibbs & Candès 2021; Zaffran et al. 2022) on DS³M and GARCH: does online adjustment repair crash-period coverage? Requires saving DS³M's Monte Carlo samples.
 - **99% intervals** to test tail shape; requires ≥1,000 Monte Carlo samples for DS³M.
-- **Fixed model vs walk-forward refits** (committed experiment; reported whatever the outcome).
+- **Fixed model vs walk-forward refits:** DS³M part done (Section 16). Pending: GARCH-N/GARCH-t re-estimated yearly; refit DS³M vs refit GARCH (interval score, DM); ACI on refit forecasts; Kupiec/Christoffersen on refits.
 - Learned $\Gamma$ is now saved next to the model weights (`*_gamma.json`) for all new runs.
