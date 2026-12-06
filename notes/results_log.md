@@ -406,7 +406,7 @@ For reference, C1 (official recipe): seeds 1, 2, 4, 5 have p ≈ 0.000 on nearly
 - **Correction (see the calibration-period results below):** an earlier version of this section described the test-period under-coverage as a constant level offset, a fixed property of DS³M's intervals. That is not supported: in 2016–2018 the same models *over*-cover. The miss rate depends on the period.
 - On the toy data DS³M also under-covered (0.84–0.88, Section 3). Whether this reflects a systematic property of its intervals or the particular test segments is now an open question.
 - **Hypothesis, weakened:** that the emission noise, learned with $z_t$ drawn from the posterior (which has seen $y_t$), is too small for prior-sampled $z_{T+1}$ at forecast time. If that were the main effect, intervals would be too narrow in every period; the calibration-period over-coverage argues against it.
-- **Regime usage:** the majority-vote metric reports one regime in 4 of 5 seeds, yet both regimes' emission networks are alive in every seed and no $\Gamma$ diagonal is at the floor. The metric cannot distinguish an unused regime from an occasionally used one; posterior regime probabilities over the test period are needed before drawing conclusions about SPY's regime structure.
+- **Regime usage:** the majority-vote metric reports one regime in 4 of 5 seeds, yet both regimes' emission networks are alive in every seed and no $\Gamma$ diagonal is at the floor. The metric cannot distinguish an unused regime from an occasionally used one; posterior regime probabilities over the test period are needed before drawing conclusions about SPY's regime structure. (Resolved in Section 21: the posterior equals the prior in all five seeds, including seed 5.)
 
 Caveats: 5 seeds × 4 tests gives many p-values; the consistent patterns (overall under-coverage, absence of clustering) carry more weight than individual rejections. Validation-loss comparison uses printed values (every 10 epochs).
 
@@ -903,23 +903,262 @@ Refit DS³M + ACI has the lowest crash interval score of any configuration evalu
 - Many tests (4 baselines × 2 methods × 7 periods × 5 seeds); direction consistent across seeds carries more weight than single p-values.
 - One crash (50 days) and one persistent bear market.
 - ACI on refit forecasts starts from the fixed models' calibration scores; with $\gamma = 0.005$ the starting point matters mainly in the first months of 2019.
-- Kupiec and Christoffersen tests on the refit forecasts not yet computed.
+
+**Coverage tests on the refit forecasts** (`experiments/spy/refit_analysis.py`, last block; same tests as Section 7; p-values)
+
+| Model | Method | Miss rate | Kupiec | Christoffersen | Crash Kupiec | 2022 Kupiec |
+|---|---|---|---|---|---|---|
+| DS³M s1 | raw | 0.106 | 0.444 | 0.992 | 0.013 | 0.422 |
+| DS³M s2 | raw | 0.114 | 0.077 | 0.877 | 0.013 | 0.548 |
+| DS³M s3 | raw | 0.126 | 0.001 | 0.382 | 0.189 | 0.162 |
+| DS³M s4 | raw | 0.105 | 0.496 | 0.260 | 0.004 | 0.548 |
+| DS³M s5 | raw | 0.109 | 0.236 | 0.991 | 0.647 | 0.693 |
+| GARCH-N | raw | 0.091 | 0.223 | 0.434 | 0.086 | 0.111 |
+| GARCH-t | raw | 0.097 | 0.666 | 0.522 | 0.086 | 0.229 |
+| GJR-N | raw | 0.097 | 0.666 | 0.737 | 0.647 | 0.074 |
+| GJR-t | raw | 0.105 | 0.551 | 0.881 | 0.371 | 0.030 |
+| DS³M s1 | ACI | 0.098 | 0.796 | 0.479 | 0.086 | 0.851 |
+| DS³M s2 | ACI | 0.101 | 0.932 | 0.929 | 0.371 | 0.983 |
+| DS³M s3 | ACI | 0.101 | 0.864 | 0.338 | 0.647 | 0.983 |
+| DS³M s4 | ACI | 0.097 | 0.730 | 0.187 | 0.004 | 0.654 |
+| DS³M s5 | ACI | 0.101 | 0.932 | 0.846 | 0.647 | 0.851 |
+| GARCH-N | ACI | 0.100 | 1.000 | 0.539 | 0.035 | 0.316 |
+| GARCH-t | ACI | 0.101 | 0.864 | 0.884 | 0.086 | 0.693 |
+| GJR-N | ACI | 0.101 | 0.932 | 0.929 | 0.189 | 0.111 |
+| GJR-t | ACI | 0.102 | 0.797 | 0.280 | 0.371 | 0.162 |
+
+- **Refitting repairs DS³M's overall calibration in most seeds.** Fixed C5 raw rejected the overall Kupiec test in 3 of 5 seeds (Section 13, `conformal_results.csv`: p = 0.001, 0.001, 0.205, 0.053, 0.000); refit C5 raw rejects in 1 of 5 (seed 3, miss rate 0.126). All baselines pass with or without refitting.
+- **Crash:** refit DS³M raw still rejects in 3 of 5 seeds (miss rate too high); no raw baseline rejects. After ACI, DS³M rejects in 1 seed (s4) and GARCH-N rejects. With 50 days these tests have low power.
+- **2022:** only refit GJR-t rejects (p = 0.030), consistent with refitting hurting GJR-t in 2022.
+- **After ACI every model passes the overall Kupiec test** (miss rates 0.097–0.102), as ACI is designed to achieve.
+- **Christoffersen:** no rejections for any model, raw or ACI: misses do not cluster detectably at a one-day lag over 2019–2024.
 
 ---
 
-## Open questions and pending experiments
+## 19. Interval-score decomposition: width vs miss penalties
 
-- **Ablation closed** (Section 12); selected configuration C5.
-- **Why DS³M loses in 2022** (to both GARCH and GJR): decompose the interval score into width and miss penalty by period.
-- **Abrupt vs persistent regimes:** test the Section 14 hypothesis on further episodes (other assets, longer histories).
-- **AgACI** (Zaffran et al., 2022) to remove the dependence on $\gamma$.
-- **Regime usage:** posterior regime probabilities over the test period, to replace the majority-vote collapse metric.
-- **Narrow-interval hypothesis** (Section 11, weakened by the calibration-period over-coverage): test whether emission noise learned under posterior $z_t$ is too small for prior-sampled $z_{T+1}$; low priority.
-- Verify the dead-ReLU mechanism for toy seed 5.
-- **Regime collapse:** is it robust? Variants to test — longer training to convergence; the paper's $\Gamma$ parameterisation without the 0.5 floor; $K = 3$ and $K = 4$ (classical Markov-switching studies find 2–4 regimes for equity returns: Turner, Startz & Nelson 1989; Ang & Bekaert 2002; Guidolin & Timmermann 2005, 2007; Maheu, McCurdy & Song 2012). $K$ to be chosen on validation predictive log-likelihood only.
-- **ACI / AgACI** (Gibbs & Candès 2021; Zaffran et al. 2022) on DS³M and GARCH: does online adjustment repair crash-period coverage? Requires saving DS³M's Monte Carlo samples.
-- **99% intervals** to test tail shape; requires ≥1,000 Monte Carlo samples for DS³M.
-- **Fixed model vs walk-forward refits:** done (Sections 16 and 18). Pending: Kupiec/Christoffersen on the refit forecasts.
-- **Why refitting hurts GJR in 2022** (Section 18): test whether the lower $\beta$ after 2020 enters the estimation data explains it.
-- **DS³M news-impact check** (Section 17): does DS³M's predicted interval width respond asymmetrically to the sign of the previous return?
-- Learned $\Gamma$ is now saved next to the model weights (`*_gamma.json`) for all new runs.
+Script: `experiments/spy/decompose_is.py`. Splits the interval score (×100, $\alpha = 0.10$) into width, the penalty for outcomes below the interval ($\tfrac{2}{\alpha}(\ell - y)$ on those days) and the penalty for outcomes above it. Raw forecasts; DS³M averaged over seeds 1–5; the totals reproduce the scores of Sections 14, 16–18 exactly.
+
+| Period | Model | Width | Penalty below | Penalty above | Total | Misses below / above |
+|---|---|---|---|---|---|---|
+| Overall | DS³M fixed | 3.189 | 0.988 | 0.394 | 4.571 | 102.2 / 83.8 |
+| | DS³M refit | 3.265 | 0.905 | 0.367 | 4.537 | 91.0 / 78.4 |
+| | GARCH-N | 3.553 | 0.910 | 0.210 | 4.673 | 88 / 49 |
+| | GJR-N | 3.486 | 0.830 | 0.237 | 4.553 | 87 / 50 |
+| | GJR-N refit | 3.460 | 0.840 | 0.240 | 4.540 | 93 / 53 |
+| 2019 | DS³M fixed | 2.440 | 0.624 | 0.119 | 3.183 | 13.4 / 11.6 |
+| | DS³M refit | 2.448 | 0.619 | 0.124 | 3.191 | 13.0 / 10.4 |
+| | GARCH-N | 2.832 | 0.584 | 0.088 | 3.504 | 10 / 4 |
+| | GJR-N | 2.766 | 0.526 | 0.083 | 3.376 | 10 / 4 |
+| | GJR-N refit | 2.724 | 0.543 | 0.083 | 3.350 | 11 / 5 |
+| 2020 | DS³M fixed | 4.578 | 2.186 | 0.630 | 7.394 | 17.8 / 18.6 |
+| | DS³M refit | 4.539 | 2.148 | 0.600 | 7.287 | 19.2 / 18.4 |
+| | GARCH-N | 5.347 | 2.137 | 0.215 | 7.699 | 16 / 9 |
+| | GJR-N | 5.387 | 1.865 | 0.166 | 7.418 | 15 / 8 |
+| | GJR-N refit | 5.283 | 1.812 | 0.201 | 7.297 | 16 / 9 |
+| COVID crash | DS³M fixed | 9.623 | 6.632 | 0.970 | 17.225 | 6.8 / 3.0 |
+| | DS³M refit | 9.753 | 6.319 | 0.681 | 16.753 | 6.8 / 2.8 |
+| | GARCH-N | 11.598 | 6.513 | 0.664 | 18.775 | 6 / 4 |
+| | GJR-N | 12.053 | 5.225 | 0.031 | 17.309 | 6 / 1 |
+| | GJR-N refit | 11.954 | 4.840 | 0.000 | 16.794 | 6 / 0 |
+| 2021 | DS³M fixed | 2.386 | 0.714 | 0.247 | 3.347 | 15.2 / 12.4 |
+| | DS³M refit | 2.405 | 0.648 | 0.236 | 3.290 | 14.8 / 12.2 |
+| | GARCH-N | 2.764 | 0.671 | 0.114 | 3.548 | 12 / 8 |
+| | GJR-N | 2.668 | 0.620 | 0.105 | 3.393 | 13 / 9 |
+| | GJR-N refit | 2.668 | 0.633 | 0.094 | 3.395 | 13 / 9 |
+| 2022 | DS³M fixed | 4.837 | 1.276 | 0.584 | 6.696 | 23.8 / 11.6 |
+| | DS³M refit | 4.944 | 1.111 | 0.580 | 6.635 | 18.0 / 10.8 |
+| | GARCH-N | 4.783 | 1.146 | 0.495 | 6.424 | 23 / 11 |
+| | GJR-N | 4.763 | 1.078 | 0.590 | 6.431 | 20 / 9 |
+| | GJR-N refit | 4.735 | 1.132 | 0.607 | 6.474 | 24 / 10 |
+| 2023–2024 | DS³M fixed | 2.445 | 0.561 | 0.392 | 3.398 | 32.0 / 29.6 |
+| | DS³M refit | 2.625 | 0.448 | 0.331 | 3.403 | 26.0 / 26.6 |
+| | GARCH-N | 2.791 | 0.458 | 0.174 | 3.423 | 27 / 17 |
+| | GJR-N | 2.661 | 0.442 | 0.240 | 3.344 | 29 / 20 |
+| | GJR-N refit | 2.670 | 0.457 | 0.229 | 3.356 | 29 / 20 |
+
+**Findings**
+- **Why DS³M loses in 2022.** Fixed DS³M vs GJR-N: total gap 0.265 = width +0.074, penalty below +0.198, penalty above −0.006. About three quarters of the loss is larger and more frequent misses on falls (23.8 vs 20 days below the interval). Refit DS³M misses fewer falls than GJR (18 vs 20) and its penalty below is close to GJR's (1.111 vs 1.078), but it gets there by widening (4.944 vs 4.763): the refit gap of 0.161 is almost entirely width (+0.181). Refitting converts DS³M's 2022 loss from downside misses into excess width.
+- **Why DS³M wins in calm years: sharpness.** 2019: DS³M's intervals are about 12% narrower than GJR's (2.44 vs 2.77), which outweighs its larger penalties (+0.13 combined). The same holds in 2021.
+- **The crash is a tie between two opposite strategies.** DS³M is much narrower (9.6–9.8 vs 12.0) but pays more for misses (penalty below 6.3–6.6 vs 4.8–5.2; above 0.7–1.0 vs 0.0–0.03). GJR is wide and almost never misses a rally.
+- **Miss asymmetry.** Classical models miss mostly on the downside (GARCH-N 88 below / 49 above; GJR-N 87 / 50), as expected for symmetric intervals around a constant positive mean on negatively skewed returns. DS³M's misses are nearly symmetric (102 / 84 fixed; 91 / 78 refit), so it misses many more rallies (above-penalty 0.37–0.39 vs 0.21–0.24 overall). DS³M's narrow intervals cost it mainly on the upside in calm years and on the downside in 2022 and the crash.
+- **Summary.** DS³M's advantage is sharpness; its cost is tail misses, on both sides. GJR's advantage is the tails, especially the downside.
+
+---
+
+## 20. News-impact check: does DS³M's interval width respond asymmetrically?
+
+Script: `experiments/spy/news_impact.py`. Tests the hypothesis of Section 17 (DS³M's crash advantage over GARCH may come from reacting more to falls than to rises, as GJR does).
+
+**Method.** For each model's fixed 2019–2024 forecasts (one model over the whole period, so no refit jumps), OLS of the daily change in log interval width on the size of the previous day's fall and of its rise (in percent): $\Delta \log w_t = c + b_{\downarrow} \max(-r_{t-1}, 0) + b_{\uparrow} \max(r_{t-1}, 0) + e_t$. Newey–West (HAC, 5 lags) standard errors; Wald test of $b_{\downarrow} = b_{\uparrow}$. GARCH-N and GJR-N serve as references with known behaviour.
+
+| Model | $b_{\downarrow}$ (per 1% fall) | $b_{\uparrow}$ (per 1% rise) | p ($b_{\downarrow} = b_{\uparrow}$) |
+|---|---|---|---|
+| DS³M s1 | +0.0786 | −0.0581 | 0.000 |
+| DS³M s2 | +0.0565 | −0.0973 | 0.000 |
+| DS³M s3 | +0.0871 | −0.0599 | 0.000 |
+| DS³M s4 | +0.0760 | −0.0559 | 0.000 |
+| DS³M s5 | +0.0432 | −0.1089 | 0.000 |
+| GARCH-N | +0.0571 | +0.0376 | 0.003 |
+| GJR-N | +0.0861 | −0.0086 | 0.000 |
+
+**Reference check.** GJR-N widens after falls and does not respond to rises ($\alpha = 0$), as its parameters imply. GARCH-N widens after both; its mild asymmetry comes from centring shocks on a positive constant mean, which makes falls larger shocks than rises of the same size.
+
+**Findings**
+- **DS³M has learned an asymmetric response, in all five seeds** ($p < 0.001$). After a fall its intervals widen about as much as GJR's (+0.04 to +0.09 per 1%, GJR +0.086).
+- **It is more asymmetric than GJR:** after a rise its intervals narrow (−0.06 to −0.11 per 1%), whereas GJR's do not change. This resembles the behaviour of implied volatility, which tends to fall on up days.
+- **Hypothesis of Section 17 supported:** DS³M learned the leverage effect from 20-day return windows without it being built in, which is consistent with its advantage over symmetric GARCH vanishing against GJR.
+- **Consistent with Section 19** (not proven): narrowing after rises would explain DS³M's many upside misses, for example missing large rebound days that follow rises, as in March–April 2020 (upside penalty in the crash 0.7–1.0 vs GJR 0.0–0.03).
+
+**Caveats.** A linear, one-lag description of a nonlinear model; DS³M's width carries Monte Carlo noise (200 samples), which adds noise to the dependent variable but does not bias the slopes.
+
+---
+
+## 21. Regime usage over the test period
+
+Script: `experiments/spy/regime_usage.py`. Output: `experiments/spy/regimes_wide_nokl_seed{1..5}.csv` (daily probabilities). Fixed C5, seeds 1–5, 2019–2024.
+
+**Method.**
+- $p_{\text{post}}$: posterior probability that day $T$ is in regime 1, estimated from 200 draws of $d_T$ from the inference network (which sees the window including $y_T$).
+- $p_{\text{pred}}$: probability that day $T+1$ is in regime 1, the quantity the forecast uses: $p_{\text{pred}} = (1 - p_{\text{post}})\,\Gamma_{01} + p_{\text{post}}\,\Gamma_{11}$ (exact).
+- Reference: the stationary probability of regime 1 under $\Gamma$, $\pi_1 = \Gamma_{01} / (\Gamma_{01} + \Gamma_{10})$, i.e. the long-run share of regime 1 implied by the transition matrix alone, without any data. $\pi_1$ was computed from the saved $\Gamma$ before seeds 3–5 were inspected, as a prediction.
+
+| Seed | $\Gamma$ diagonal | $\pi_1$ | Mean $p_{\text{post}}$ | Days $p_{\text{post}} > 0.5$ | $p_{\text{pred}}$ range | Crash mean $p_{\text{post}}$ | corr($p_{\text{post}}$, $\lvert y \rvert$) | corr($p_{\text{post}}$, width) |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.804, 0.613 | 0.336 | 0.342 | 0 / 1510 | 0.29–0.39 | 0.345 | −0.02 | −0.08 |
+| 2 | 0.909, 0.602 | 0.186 | 0.189 | 0 / 1510 | 0.15–0.25 | 0.208 | +0.05 | +0.15 |
+| 3 | 0.858, 0.669 | 0.301 | 0.315 | 0 / 1510 | 0.25–0.37 | 0.338 | +0.13 | +0.27 |
+| 4 | 0.879, 0.654 | 0.259 | 0.274 | 0 / 1510 | 0.21–0.35 | 0.306 | +0.16 | +0.18 |
+| 5 | 0.649, 0.707 | 0.545 | 0.544 | 1317 / 1510 | 0.50–0.58 | 0.528 | −0.05 | −0.06 |
+
+Period means of $p_{\text{post}}$ (2019, 2020, 2021, 2022, 2023–2024) stay within 0.02 of the overall mean in every seed; the largest movement is the COVID crash in seeds 3 and 4 (+0.02 to +0.03).
+
+**Findings**
+- **The regime posterior equals the prior.** In every seed the mean posterior probability of regime 1 is within 0.015 of $\pi_1$, the share implied by $\Gamma$ alone; the predictions for seeds 3–5 were confirmed (0.301 vs 0.315, 0.259 vs 0.274, 0.545 vs 0.544). The day-to-day variation is mostly Monte Carlo noise (standard error of $p_{\text{post}}$ with 200 draws ≈ 0.03).
+- **Regime collapse in 5 of 5 seeds, in the strict sense:** the regime carries (almost) no information about the data. Regime 1 is never more likely than not in seeds 1–4, and in seed 5 the probability sits just above 0.5 on every day.
+- **Seed 5's apparent use of two regimes was an artefact of the majority-vote metric** (Section 11: 88.5% of days in regime 1): with $p \approx 0.545$ on every day, the 200-sample majority vote flips at random, usually towards regime 1 (87% of days have $p_{\text{post}} > 0.5$).
+- **A trace of signal in seeds 3 and 4:** weak positive correlation with $\lvert y \rvert$ and width (0.13–0.27) and a crash rise of 0.02–0.03. Averaged over 50 days this exceeds sampling noise, but it moves $p_{\text{pred}}$ by about 0.01: negligible for the forecasts.
+- **Consequence.** On SPY every forecast mixes the two regime networks in fixed proportions. All state-dependent behaviour of DS³M — volatility tracking, the asymmetric response of Section 20, the sharpness of Section 19 — comes from the continuous part (GRU encoder $h_t$ and latent $z_t$). DS³M matches GJR-GARCH (Sections 17–18) without using its switching mechanism: on this data it acts as a deep continuous state-space model.
+- **Link to Section 12:** consistent with the posterior-labelling diagnosis there. Even with live emission networks (C5), training does not produce regimes that the forecast can use.
+
+**Caveat.** Fixed models only; the refit models' $\Gamma$ are very close to the fixed ones within each seed (Section 16), so the same is expected but not verified.
+
+---
+
+## 22. Final robustness run: 1,000 Monte Carlo samples, 90% and 99% intervals
+
+Scripts: `experiments/spy/final_forecasts.py` (forecasts), `experiments/spy/final_analysis.py` (analysis). Outputs in `experiments/spy/final/`: `{fixed,refit}_ds3m_seed{1..5}_{90,99}.csv`, `{fixed,refit}_{garch,gjr}_{normal,t}_99.csv`, and the full printout `final_analysis.txt`. `garch_forecasts` gained a `level` argument (90% results unchanged).
+
+**Design (decided before running).** Sections 8–21, based on 200 samples, remain the main analysis. This section checks (i) whether 1,000 samples change the 90% results, and (ii) evaluates 99% intervals, where tail shape matters. DS³M: fixed C5 and yearly refits, seeds 1–5, both levels computed from the same 1,000 draws per day. Baselines: 90% files unchanged (deterministic); 99% fixed and yearly-refit versions. Raw forecasts only (no ACI). Interval score with $\alpha = 0.10$ (penalty factor 20) and $\alpha = 0.01$ (factor 200); HLN-corrected Diebold–Mariano as before; Kupiec at the nominal miss rate (0.10 or 0.01).
+
+### 90%: 200 vs 1,000 samples (DS³M, mean over seeds)
+
+| Version | Period | Coverage 200 → 1,000 | IS 200 → 1,000 |
+|---|---|---|---|
+| Fixed | Overall | 0.877 → 0.884 | 4.571 → 4.516 |
+| | 2019 | 0.901 → 0.901 | 3.183 → 3.170 |
+| | 2020 | 0.856 → 0.864 | 7.394 → 7.279 |
+| | COVID crash | 0.804 → 0.804 | 17.225 → 16.829 |
+| | 2021 | 0.890 → 0.897 | 3.347 → 3.302 |
+| | 2022 | 0.859 → 0.874 | 6.696 → 6.594 |
+| | 2023–2024 | 0.877 → 0.883 | 3.398 → 3.370 |
+| Refit | Overall | 0.888 → 0.894 | 4.537 → 4.503 |
+| | 2019 | 0.907 → 0.911 | 3.191 → 3.174 |
+| | 2020 | 0.851 → 0.855 | 7.287 → 7.200 |
+| | COVID crash | 0.808 → 0.816 | 16.753 → 16.373 |
+| | 2021 | 0.893 → 0.896 | 3.290 → 3.259 |
+| | 2022 | 0.885 → 0.899 | 6.635 → 6.629 |
+| | 2023–2024 | 0.895 → 0.902 | 3.403 → 3.372 |
+
+**200 samples handicap DS³M systematically.** Every change goes the same way (coverage up, score down) and exceeds the Monte Carlo yardstick of Section 16, which measured the *variance* between two 200-sample runs, not this *bias*. Reason: noise in the estimated interval endpoints raises the expected interval score (the score is convex in the endpoints) and lowers expected coverage (an endpoint jittered inward loses more probability than one jittered outward gains, because the density falls towards the tails). The main analysis is therefore slightly conservative for DS³M; the classical baselines, with analytic intervals, have no such noise.
+
+### 90%: DS³M (1,000 samples) vs baselines — changes in verdict relative to Sections 17–18
+
+Seed counts significantly better / worse (HLN DM, 5%); full table in `final_analysis.txt`.
+
+| Comparison | Period | 200 samples | 1,000 samples |
+|---|---|---|---|
+| Fixed vs GARCH-N / GARCH-t | Overall | 2/0, 2/0 | **5/0, 5/0** |
+| | COVID crash | 1/0, 2/0 | 2/0, 3/0 |
+| Fixed vs GJR-N | Overall (DS³M lower in) | 0/0 (2/5) | 0/0 (4/5) |
+| | COVID crash | 0/0 | 1/0 |
+| | 2022 | 0/2 | 0/2 |
+| Fixed vs GJR-t | Overall (DS³M lower in) | 0/0 (3/5) | 0/0 (5/5) |
+| Refit vs GARCH-N / GARCH-t | Overall | 2/0, 3/0 | 3/0, 4/0 |
+| Refit vs GJR-N | Overall | 0/0 | 0/0 |
+| | 2021 | 2/0 | 3/0 |
+| Refit vs GJR-t | Overall | 0/0 | **2/0** |
+| | 2021 | 2/0 | 3/0 |
+| All, 2019 | vs GJR | 3–5/0 | 5/0 |
+
+- No verdict reverses. Against GARCH the advantage becomes clearer (fixed: significant overall in all five seeds).
+- Against GJR-N the overall result stays a tie (no significant seed in any setting); DS³M's mean score is now lower in 4/5 seeds. Against refit GJR-t, DS³M is significantly better overall in 2 of 5 seeds.
+- 2022 remains the period where GJR-N is better (2 seeds significant, fixed).
+- **The main conclusion holds, slightly strengthened:** DS³M matches GJR-GARCH at the 90% level and is at most marginally better overall.
+
+### 99%: coverage and Kupiec (expected miss rate 0.01; 1,510 days, so ≈ 15 expected misses)
+
+| Version | Model | Miss rate | Kupiec p | Crash misses (p) | 2022 misses (p) |
+|---|---|---|---|---|---|
+| Fixed | DS³M s1–s5 | 0.032, 0.029, 0.025, 0.025, 0.019 (mean 0.026) | 0.000–0.003 (5/5 reject) | 5, 5, 3, 5, 2 | 6, 7, 6, 5, 3 |
+| | GARCH-N | 0.016 | 0.034 | 4 (0.002) | 3 (0.763) |
+| | GARCH-t | 0.011 | 0.630 | 3 (0.015) | 3 (0.763) |
+| | GJR-N | 0.019 | 0.003 | 2 (0.107) | 6 (0.060) |
+| | GJR-t | 0.013 | 0.227 | 2 (0.107) | 3 (0.763) |
+| Refit | DS³M s1–s5 | 0.024, 0.025, 0.017, 0.019, 0.012 (mean 0.019) | 0.000, 0.000, 0.011, 0.003, 0.467 (4/5 reject) | 4, 3, 2, 4, 1 | 3, 3, 6, 4, 3 |
+| | GARCH-N | 0.017 | 0.019 | 3 (0.015) | 3 (0.763) |
+| | GARCH-t | 0.010 | 0.979 | 1 (0.532) | 3 (0.763) |
+| | GJR-N | 0.021 | 0.000 | 2 (0.107) | 6 (0.060) |
+| | GJR-t | 0.012 | 0.467 | 1 (0.532) | 3 (0.763) |
+
+### 99%: interval score ($\alpha = 0.01$, ×100), DS³M mean over seeds
+
+| Version | Period | GARCH-N | GARCH-t | GJR-N | GJR-t | DS³M | DS³M sig. better / worse (vs N, t, GJR-N, GJR-t) |
+|---|---|---|---|---|---|---|---|
+| Fixed | Overall | 8.161 | 8.029 | 8.069 | 8.044 | 8.339 | 0/1, 0/0, 0/1, 0/1 |
+| | 2019 | 6.149 | 6.177 | 5.940 | 5.904 | 5.576 | 0/0, 1/0, 0/0, 2/0 |
+| | COVID crash | 34.879 | 29.146 | 29.211 | 27.127 | 30.159 | 0/0, 1/0, 0/0, 1/0 |
+| | 2022 | 10.184 | 10.155 | 10.452 | 10.228 | 11.060 | 0/1, 0/0, 0/0, 0/0 |
+| | 2023–2024 | 5.383 | 5.678 | 5.205 | 5.417 | 5.681 | 0/0, 0/0, 0/2, 0/0 |
+| Refit | Overall | 8.124 | 8.061 | 8.138 | 8.113 | 8.089 | 0/0, 0/0, 0/0, 1/0 |
+| | 2019 | 6.137 | 6.206 | 5.924 | 5.868 | 5.655 | 0/0, 0/0, 0/0, 1/0 |
+| | COVID crash | 32.062 | 27.147 | 28.460 | 26.417 | 27.074 | 1/0, 1/0, 0/0, 1/0 |
+| | 2021 | 6.232 | 6.290 | 6.103 | 6.339 | 5.374 | 1/0, 3/0, 0/0, 4/0 |
+| | 2022 | 10.246 | 10.223 | 10.534 | 10.163 | 11.020 | 0/1, 0/0, 0/0, 0/0 |
+
+(Where DS³M is "significantly better" despite a higher mean, the mean is driven by other seeds; see the full table.)
+
+**Findings at 99%**
+- **Tail shape now matters, as predicted in Section 6.** Student-t baselines are calibrated (GARCH-t and GJR-t pass Kupiec, fixed and refit); Gaussian baselines are not (GARCH-N and GJR-N reject). In the crash the gap is large: GARCH-N 34.9 vs GARCH-t 29.1.
+- **DS³M's tails are too thin.** Fixed DS³M misses 2.6% of days on average (2.6 times nominal) and rejects Kupiec in all five seeds; refitting lowers this to 1.9% (4 of 5 seeds reject). DS³M behaves like a Gaussian model in the tails, despite its mixture structure.
+- **Interval score:** fixed DS³M is worst overall (8.34 vs 8.03–8.16; significantly worse in one seed against three baselines); refit DS³M ties (8.09 vs 8.06–8.14). DS³M remains better in calm years (2019, 2021), and worse in 2022 and, against the t-models, in the crash.
+- **Consistent with Section 19:** DS³M's advantage is sharpness in the body of the distribution; its cost is tail misses. At 90% the two roughly balance against GJR; at 99%, where the miss penalty is 200 instead of 20, the tails dominate and the t-models win on calibration.
+- **Monte Carlo caveat:** the 0.5% and 99.5% quantiles rest on about 5 of the 1,000 draws, so the endpoint-noise bias found at 90% is larger here and again works against DS³M. Its size at 90% (≈ +0.007 coverage from 200 to 1,000 samples) suggests the true miss rate may be a few tenths of a percent lower; with ≈ 39 misses observed against 15 expected (fixed), the Kupiec rejections would not change.
+
+**Overall conclusion of the evaluation.** At 90%, DS³M matches GJR-GARCH and beats symmetric GARCH; at 99%, DS³M's tails are too thin and the Student-t classical models are the only well-calibrated ones. DS³M's uncertainty is informative in the body of the distribution, not in the extreme tails.
+
+---
+
+## Status of open questions (final)
+
+**Answered**
+- Ablation and selected configuration: C5 (Sections 10–12).
+- ACI vs split conformal: split conformal worsens coverage under non-exchangeability; ACI repairs it (Sections 13, 17).
+- Fixed model vs walk-forward refits (committed experiment): Sections 16 and 18.
+- Leverage-aware baseline (GJR-GARCH): Section 17.
+- Why DS³M loses in 2022: larger misses on falls (fixed), excess width (refit) — Section 19.
+- Asymmetric response of DS³M (news impact): Section 20.
+- Regime usage: posterior equals the prior, strict regime collapse in 5 of 5 seeds — Section 21.
+- Sensitivity to the number of Monte Carlo samples, and 99% intervals: Section 22.
+
+**Not done — limitations and future work**
+- **Regime collapse robustness:** longer training to convergence; the paper's $\Gamma$ parameterisation without the 0.5 floor; $K = 3$ and $K = 4$ (classical Markov-switching studies find 2–4 regimes for equity returns: Turner, Startz & Nelson 1989; Ang & Bekaert 2002; Guidolin & Timmermann 2005, 2007; Maheu, McCurdy & Song 2012), with $K$ chosen on validation predictive log-likelihood only.
+- **Regime usage of the refit models:** expected to match the fixed models (their $\Gamma$ are close, Section 16), not verified.
+- **AgACI** (Zaffran et al., 2022), to remove the dependence of ACI on $\gamma$; ACI at the 99% level.
+- **Abrupt vs persistent episodes** (Sections 14, 17): only one crash and one bear market; other assets or longer histories needed.
+- **More Monte Carlo samples for 99% tails** (Section 22): the 0.5% quantile from 1,000 draws is noisy, which works against DS³M; not expected to change the Kupiec rejections.
+- **Why refitting hurts GJR in 2022:** described (Section 19); the $\beta$ counterfactual was not run, as it concerns a baseline only.
+- **Narrow-interval hypothesis** (Section 11): whether emission noise learned under posterior $z_t$ is too small for prior-sampled $z_{T+1}$; weakened by the calibration-period over-coverage; not tested.
+- **Toy seed 5:** dead-ReLU mechanism assumed by analogy with SPY (Section 9), not verified.
+
+Learned $\Gamma$ is saved next to the model weights (`*_gamma.json`) for all runs from Section 9 onwards.

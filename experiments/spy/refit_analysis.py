@@ -1,5 +1,5 @@
 import pandas as pd
-from ds3m.evaluation import interval_score, diebold_mariano
+from ds3m.evaluation import interval_score, diebold_mariano, kupiec, christoffersen
 from experiments.spy.evaluate_spy import PERIODS
 from ds3m.conformal import recalibrate, aci
 
@@ -119,3 +119,17 @@ def compare(prefix, label):
 compare("", "raw")
 compare("conformal_aci_", "ACI")
 
+print("\nCoverage tests on refit forecasts")
+print("Model    | method | miss rate | Kupiec p | Christoffersen p | crash Kupiec p | 2022 Kupiec p")
+models = ([(f"DS3M s{s}", f"forecasts_refit_wide_nokl_seed{s}") for s in SEEDS]
+          + [(m, f"forecasts_refit_{f}") for m, f in BASELINES])
+for prefix, method in [("", "raw"), ("conformal_aci_", "ACI")]:
+    for model, file in models:
+        miss = ~load(prefix + file)["covered"]
+        p_uc = kupiec(miss)[1]
+        p_ind = christoffersen(miss)[1]
+        p_crash = kupiec(miss.loc["2020-02-20":"2020-04-30"])[1]
+        p_2022 = kupiec(miss.loc["2022-01-01":"2022-12-31"])[1]
+        print(f"{model:8s} | {method:6s} | {miss.mean():.3f}     | {p_uc:.3f}    | "
+              f"{p_ind:.3f}            | {p_crash:.3f}          | {p_2022:.3f}")
+    print()

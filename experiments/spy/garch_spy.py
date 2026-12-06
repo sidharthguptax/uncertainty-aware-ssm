@@ -8,7 +8,7 @@ close = pd.read_csv("data/spy_close.csv", index_col="Date", parse_dates=True)["S
 r = 100 * np.log(close).diff().dropna()
 
 
-def garch_forecasts(dist, start="2019-01-01", end=None, fit_end="2016-01-01", o=0):
+def garch_forecasts(dist, start="2019-01-01", end=None, fit_end="2016-01-01", o=0, level=0.90):
     target = r.loc[start:end]
     origin = r.index[r.index.get_loc(target.index[0]) - 1]
 
@@ -20,10 +20,12 @@ def garch_forecasts(dist, start="2019-01-01", end=None, fit_end="2016-01-01", o=
     sigma = np.sqrt(fc.variance["h.1"].values[:len(target)])
     assert len(mu) == len(target)
 
+    a = round((1 - level) / 2, 6)
     if dist == "normal":
-        q_lo, q_hi = -1.6449, 1.6449
+        z = {0.90: 1.6449, 0.99: 2.5758}[level]
+        q_lo, q_hi = -z, z
     else:
-        q_lo, q_hi = am.distribution.ppf([0.05, 0.95], [res.params["nu"]])
+        q_lo, q_hi = am.distribution.ppf([a, 1 - a], [res.params["nu"]])
 
     print(f"GARCH-{dist} (o={o}) parameters:\n{res.params.round(4)}\n")
     y = target.values / 100
