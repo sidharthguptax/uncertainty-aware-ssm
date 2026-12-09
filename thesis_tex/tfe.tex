@@ -48,6 +48,9 @@
 \chapter{Background Work}
 \label{chap:background}
 
+\chapter{The \texorpdfstring{DS\textsuperscript{3}M}{DS3M} Model}
+\label{chap:model}
+
 % Main chapters describing the work go here
 \chapter{Experimental Design}
 \label{chap:design}
@@ -94,7 +97,42 @@ Two preprocessing steps are applied to prepare the returns for \dsm{}. First, th
 
 \section{Evaluation Periods}
 \label{sec:periods}
+A model can appear well calibrated when averaged over the six years of the test period even if it fails badly during a stress episode. Since the purpose of this study is to evaluate forecasts under changing market conditions, we evaluate the forecasts not only over the whole test period but also separately over the sub-periods listed in Table~\ref{tab:periods}. These periods were fixed before any forecast was examined.
 
+\begin{table}
+  \centering
+  \caption{Evaluation periods within the test set.}
+  \label{tab:periods}
+  \begin{tabular}{llr}
+    \toprule
+    Period      & Dates                          & Trading days \\
+    \midrule
+    2019        & full year                      & \num{252} \\
+    2020        & full year                      & \num{253} \\
+    COVID crash & 20 February -- 30 April 2020   & \num{50} \\
+    2021        & full year                      & \num{252} \\
+    2022        & full year                      & \num{251} \\
+    2023--2024  & two full years                 & \num{502} \\
+    \midrule
+    Whole test period & 2019--2024               & \num{1510} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The two stress episodes differ in nature. The COVID crash was abrupt: after reaching a record high on 19 February 2020, the S\&P~500 lost about a third of its value in roughly one month, with some of the largest daily moves in its history, and then recovered much of the loss within weeks. The window starts on the first trading day after the peak and ends on 30 April 2020, once the most turbulent phase had passed. The bear market of 2022, in contrast, was persistent: as inflation rose and interest rates were raised sharply, the index declined through most of the year, with volatility elevated for months rather than days. Comparing the two episodes shows whether a model copes better with sudden breaks or with prolonged stress. The calm years 2019, 2021 and 2023--2024 show how the models behave in ordinary conditions; the last two years are combined because neither contains a distinct episode of its own.
+
+The crash window is short: with 50 trading days, a single additional day inside or outside a forecast interval changes the coverage in that window by two percentage points. Results for this period are therefore interpreted with this granularity in mind.
+
+\section{Configuration and Training of \texorpdfstring{DS\textsuperscript{3}M}{DS3M}}
+\label{sec:training}
+
+The model itself is described in Chapter~\ref{chap:model}; here we describe how it is set up and trained. We keep the settings that the authors of \dsm{} use for their simulated data~\cite{xu2025}: a recurrent encoder with a hidden state of size 10, a continuous latent state of dimension 2, two regimes ($K = 2$) and input windows of 20 trading days. The width of the small networks inside the model and the way the training objective is weighted are not fixed here: they are the factors of the ablation study in Section~\ref{sec:ablation}.
+
+Training adjusts the parameters of the model so as to maximise the evidence lower bound (Chapter~\ref{chap:model}), a quantity that rewards forecasts under which the observed returns are likely. We use the Adam optimiser~\cite{kingma2015} with a learning rate of $10^{-3}$, which is reduced by a factor of 10 whenever the loss on the validation period has not improved for 10 consecutive epochs. One epoch is one full pass through the training windows, which are processed in batches of 64. Each model is trained for 100 epochs, and the parameters with the lowest validation loss are kept. The validation loss is computed with the full training objective, so that it is comparable across all configurations.
+
+Training a neural network involves randomness: the initial parameters and, in \dsm{}, the samples drawn during training. A single run can therefore be lucky or unlucky. Every configuration is trained five times, with random seeds 1 to 5, and all results are reported over the five runs, never for a single selected run. Fixing seeds also makes every run reproducible.
+
+To forecast a test day, \dsm{} does not output a single number but a distribution of possible returns. We approximate it by Monte Carlo sampling: for each day, the model simulates 200 possible returns for the next day, and the 90\% prediction interval is formed by the 5\% and 95\% quantiles of these samples, so that it contains the middle 90\% of the simulated outcomes. The effect of using more samples is examined in Section~\ref{sec:evaluation}. The model is implemented in PyTorch~\cite{paszke2019} and trained on a laptop \acro{cpu}; one training run takes about 7 minutes.
 
 % Optional chapters
 %\chapter{Economic Study}
