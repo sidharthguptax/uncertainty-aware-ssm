@@ -4,7 +4,7 @@
 \makeatletter
 \providecommand\BKM@entry[2]{}
 \makeatother
-
+\newcommand{\dsm}{\acro{ds}\textsuperscript{3}\acro{m}}
 % Bibliographic database
 \addbibresource{tfe.bib}
 
@@ -45,10 +45,56 @@
 \chapter{Introduction}
 \label{chap:intro}
 
-\chapter{Background}
+\chapter{Background Work}
 \label{chap:background}
 
 % Main chapters describing the work go here
+\chapter{Experimental Design}
+\label{chap:design}
+This chapter describes how the forecasting models are compared, so the results can be judged and reproduced. First, we present the data and how it is divided into training, validation and test periods (Section~\ref{sec:data}), and the periods of the test set on which forecasts are evaluated separately (Section~\ref{sec:periods}). Then a description is provided for the configuration and training of \dsm{} (Section~\ref{sec:training}), and how its final configuration is selected through a planned ablation study (Section~\ref{sec:ablation}). Next, we introduce the classical baselines, based on \acro{garch} and \acro{gjr-garch} (Section~\ref{sec:baselines}), and the two conformal methods used to recalibrate the prediction intervals of all models (Section~\ref{sec:conformal}). Section~\ref{sec:refits} describes the experiment in which all models are refitted every year, and Section~\ref{sec:evaluation} the measures and statistical tests used to evaluate the forecasts. One principle applies throughout the experimental design: every choice that could influence the results was fixed using the training and validation data only, before the test data was touched. Wherever a choice was made later, this is stated explicitly, together with the reason.
+
+\section{Data}
+\label{sec:data}
+
+The S\&P~500 is a stock market index that summarises, in a single number, the performance of about 500 of the largest companies listed on stock exchanges in the United States; it is the most widely followed measure of the US stock market as a whole. We study the SPDR S\&P~500 ETF Trust (\acro{spy}), an exchange-traded fund that holds the shares of the companies in the index and is itself bought and sold like a share. We use \acro{spy} rather than the index itself because, unlike the index, it is a traded asset and its returns are almost identical to those of the index. The S\&P~500 is the series most commonly used in studies of market volatility, which makes our results comparable with the literature. The data consists of one price per trading day: the closing price, i.e.\ the last price at which the fund traded that day. The prices are \emph{adjusted} for dividends and stock splits to keep the series consistent over time. The sample runs from 31 December 1999 to 31 December 2024; the first price is included because computing the change on the first trading day of 2000 requires the price of the day before. The data was obtained from Yahoo Finance~\cite{yahoofinance} through the \fitx{yfinance} Python package~\cite{yfinance}.
+
+The models do not forecast prices but daily changes in prices, \emph{returns}. A price level on its own carries little information, whereas the return value is comparable across the whole sample. We use the \emph{logarithmic return}
+\begin{equation}
+    r_t = \log P_t - \log P_{t-1},
+\end{equation}
+where $P_t$ is the adjusted closing price on trading day $t$. The sample yields \num{6289} daily returns, from January 2000 to December 2024, shown in Figure~\ref{fig:data}. The figure shows a property common to financial returns~\cite{cont2001}: calm periods and turbulent periods alternate, so large moves tend to be followed by large moves (\emph{volatility clustering}). The largest daily moves in the sample occur during the financial crisis of 2008 and at the start of the COVID-19 pandemic in March 2020.
+
+\begin{figure}
+    \centering
+    \includegraphics{figures/fig_data}
+    \caption{Daily log returns of \acro{spy} in per cent, 2000--2024. Shaded areas mark the validation and test periods; the training period precedes them.}
+    \label{fig:data}
+\end{figure}
+
+The sample is divided into three consecutive periods (Table~\ref{tab:split} and the shaded areas in Figure~\ref{fig:data}). The periods never overlap and are used in time order, so that, as in real forecasting, no model uses information from the future. The \emph{training} period, 2000--2015, is used to estimate the parameters of all models; it already contains several turbulent episodes, including the end of the dot-com bubble, the financial crisis of 2008, and the sell-off of 2011, so the models see stressed markets during estimation. The \emph{validation} period, 2016--2018, has two roles. It is used to make choices about \dsm{} without touching the test data: which training epoch to keep and which model configuration to select (Sections~\ref{sec:training} and~\ref{sec:ablation}). It also serves as the calibration period for the conformal methods (Section~\ref{sec:conformal}). The \emph{test} period, 2019--2024, is used only for the final evaluation. It contains two stress episodes of a different nature, the COVID-19 crash of 2020 and the bear market of 2022, which are described in Section~\ref{sec:periods}.
+
+\begin{table}
+  \centering
+  \caption{Chronological division of the sample. For \dsm{}, training and
+    validation examples are 20-day windows of returns
+    (Section~\ref{sec:training}).}
+  \label{tab:split}
+  \begin{tabular}{llr}
+    \toprule
+    Period     & Years      & Size \\
+    \midrule
+    Training   & 2000--2015 & \num{4005} windows \\
+    Validation & 2016--2018 & \num{734} windows \\
+    Test       & 2019--2024 & \num{1510} trading days \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Two preprocessing steps are applied to prepare the returns for \dsm{}. First, the returns are standardised: we subtract their mean and divide by their standard deviation, so that the inputs of the neural networks are centred around zero with a spread of about one. Both quantities are computed on the training period only to prevent look-ahead bias (mean \num{0.000155}, standard deviation \num{0.01272}, i.e.\ an average daily return of about \qty{0.02}{\percent} and typical daily swings of about \qty{1.3}{\percent}). These are applied unchanged to the validation and test periods. Second, the series is cut into overlapping windows of \num{20} consecutive trading days, roughly one month. During training, \dsm{} reads each window one day at a time and learns to predict the next day's return at every step. To forecast a given test day, the model reads the 20 trading days that precede it and predicts the next one. For the first days of 2019, these windows include returns from the end of 2018, which are known at the time of the forecast. The classical baselines (Section~\ref{sec:baselines}) need no such preprocessing: they are estimated on the returns of the training period and, like \dsm{}, forecast each test day using only the information available up to the previous day.
+
+\section{Evaluation Periods}
+\label{sec:periods}
+
 
 % Optional chapters
 %\chapter{Economic Study}
