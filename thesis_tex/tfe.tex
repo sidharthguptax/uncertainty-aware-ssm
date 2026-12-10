@@ -52,6 +52,130 @@
 \chapter{The \texorpdfstring{DS\textsuperscript{3}M}{DS3M} Model}
 \label{chap:model}
 
+This chapter describes the model studied in this thesis, the Deep Switching State Space Model (\dsm{}) of \textcite{xu2025}, and our implementation of it. We first explain the idea behind the model (Section~\ref{sec:model-idea}), then its generative structure (Section~\ref{sec:model-gen}), how it is trained (Section~\ref{sec:model-train}) and how it forecasts (Section~\ref{sec:model-forecast}). Section~\ref{sec:model-impl} lists where the authors' code differs from the paper and which version we follow, and Section~\ref{sec:model-toy} checks our implementation on the authors' simulated data.
+
+\section{The Idea}
+\label{sec:model-idea}
+
+A \emph{state space model} assumes that the observations we see, here daily returns, are driven by a hidden state that we do not see. The model describes how this state evolves over time and how it produces each observation; forecasting then means inferring the current state from past observations and projecting it one step ahead. In finance, a classic example is the Markov-switching model of \textcite{hamilton1989}, in which the hidden state is a \emph{regime}, for example a calm market and a turbulent one, and the economy switches between regimes with fixed probabilities.
+
+\dsm{} combines this idea with neural networks. It has three kinds of state: a discrete regime $d_t$, which switches according to a Markov chain; a continuous latent state $z_t$, which evolves smoothly within a regime; and a deterministic summary $h_t$ of the past observations, produced by a recurrent neural network. The regime decides which set of neural networks governs the latent state and the observations at time $t$. The appeal for financial data is clear: if markets really alternate between distinct regimes, a model that can detect a switch and change its behaviour accordingly should produce better uncertainty estimates than a model with a single, fixed structure. Whether this happens on real returns is the question of this thesis.
+
+\section{Generative Model}
+\label{sec:model-gen}
+
+At each time step, a recurrent neural network summarises the inputs seen so far:
+\begin{equation}
+  h_t = f_h(h_{t-1}, x_t),
+\end{equation}
+where $f_h$ is a gated recurrent unit (\acro{gru})~\cite{cho2014} and the input is the previous observation, $x_t = y_{t-1}$, as in the authors' experiments. The regime $d_t \in \{1, \dots, K\}$ follows a Markov chain with transition matrix $\Gamma \in \mathbb{R}^{K \times K}$, whose entry $\Gamma_{i,j} = p(d_t = j \mid d_{t-1} = i)$ is the probability of moving from regime $i$ to regime $j$. The number of regimes $K$ is fixed in advance; the authors leave its choice from the data to future research. Given the regime, the continuous latent state $z_t$ evolves as
+\begin{equation}
+  z_t = \mu_{z,t}^{(d_t)} + e_t, \qquad e_t \sim \mathcal{N}\bigl(0, \Sigma_{z,t}^{(d_t)}\bigr),
+  \label{eq:transition}
+\end{equation}
+\begin{equation}
+  \mu_{z,t}^{(d_t)} = f_{z,1}^{(d_t)}(z_{t-1}, h_t), \qquad \log \Sigma_{z,t}^{(d_t)} = f_{z,2}^{(d_t)}(z_{t-1}, h_t),
+\end{equation}
+and the observation is generated as
+\begin{equation}
+  y_t = \mu_{y,t}^{(d_t)} + \omega_t, \qquad \omega_t \sim \mathcal{N}\bigl(0, \Sigma_{y,t}^{(d_t)}\bigr),
+  \label{eq:emission}
+\end{equation}
+\begin{equation}
+  \mu_{y,t}^{(d_t)} = f_{y,1}^{(d_t)}(z_t, h_t), \qquad \log \Sigma_{y,t}^{(d_t)} = f_{y,2}^{(d_t)}(z_t, h_t),
+\end{equation}
+where the covariance matrices are diagonal and every $f$ is a small neural network, with a separate set for each regime. We call the networks in \eqref{eq:transition} the \emph{transition networks} and those in \eqref{eq:emission} the \emph{emission networks}. Because the variance of $y_t$ depends on $z_t$ and $h_t$, the model can produce wide intervals in turbulent times and narrow ones in calm times; because the networks depend on $d_t$, it can in principle behave differently in each regime. Collecting all generative parameters in $\theta$, the joint distribution of one window factorises as
+\begin{equation}
+  p_\theta(y_{1:T}, z_{1:T}, d_{1:T} \mid x_{1:T}) = \prod_{t=1}^{T} p_\theta(y_t \mid z_t, h_t, d_t)\, p_\theta(z_t \mid z_{t-1}, h_t, d_t)\, p_\theta(d_t \mid d_{t-1}).
+\end{equation}
+
+\section{Inference and Training}
+\label{sec:model-train}
+
+To train the model, we would like to maximise the likelihood of the observed returns, $p_\theta(y_{1:T} \mid x_{1:T})$. This requires integrating out all possible paths of the hidden states $z_{1:T}$ and $d_{1:T}$, which is impossible to compute exactly once the model contains neural networks. \dsm{} therefore uses \emph{variational inference}, as in the variational autoencoder~\cite{kingma2014}: a second set of networks with parameters $\phi$, the \emph{inference networks}, learns an approximation $q_\phi$ of the distribution of the hidden states given the observations, and both sets of networks are trained together.
+
+The approximation follows the dependencies of the true posterior:
+\begin{equation}
+  q_\phi(z_{1:T}, d_{1:T} \mid y_{1:T}, x_{1:T}) = \prod_{t=1}^{T} q_{\phi_z}(z_t \mid z_{t-1}, d_t, A_t)\, q_{\phi_d}(d_t \mid d_{t-1}, A_t),
+\end{equation}
+where $A_t = g_{\phi_A}(A_{t+1}, [y_t, h_t])$ is the state of a second recurrent network that runs backwards in time, so that it summarises the present and future observations of the window. The continuous part is Gaussian,
+\begin{equation}
+  z_t = \mu_{z,t}^{(d_t)} + e_t, \qquad \mu_{z,t}^{(d_t)} = g_1^{(d_t)}(z_{t-1}, A_t), \qquad \log \Sigma_{z,t}^{(d_t)} = g_2^{(d_t)}(z_{t-1}, A_t),
+\end{equation}
+with $e_t$ drawn from a Gaussian with that covariance, and the regime is categorical,
+\begin{equation}
+  d_t \sim \mathrm{Cat}\bigl(\mathrm{softmax}(W^{(d_{t-1})} A_t)\bigr),
+\end{equation}
+where $W^{(d_{t-1})}$ is a weight matrix for each previous regime. The first states are drawn as $z_1 \sim \mathcal{N}(0, 1)$ and $d_1$ uniformly.
+
+Training maximises the \emph{evidence lower bound} (\acro{elbo}), a lower bound on the log-likelihood:
+\begin{equation}
+  \begin{split}
+    \mathrm{ELBO}(\theta, \phi) ={}& \mathbb{E}_{q_\phi}\bigl[\log p_\theta(y_{1:T} \mid z_{1:T}, d_{1:T}, x_{1:T})\bigr] \\
+    &- \mathrm{KL}\bigl(q_\phi(z_{1:T}, d_{1:T} \mid y_{1:T}, x_{1:T}) \,\Vert\, p_\theta(z_{1:T}, d_{1:T} \mid x_{1:T})\bigr).
+  \end{split}
+  \label{eq:elbo}
+\end{equation}
+The first term rewards hidden states under which the observed returns are likely. The second, a Kullback--Leibler (\acro{kl}) divergence, penalises an approximation that strays far from what the generative model expects before seeing the data; it is the regularisation term discussed in Section~\ref{sec:ablation}. Using the factorisations above, the \acro{elbo} splits into a sum over time of three terms: the expected log-likelihood of $y_t$, a \acro{kl} term comparing the approximate distribution of $z_t$ with the transition \eqref{eq:transition}, and a \acro{kl} term comparing the approximate regime probabilities with the row of $\Gamma$. In each term, the regime is summed over, weighted by its approximate probability, while $z_t$ is drawn once per time step with the reparameterisation trick~\cite{kingma2014}, which lets the gradient pass through the sampling step.
+
+One feature of this setup turns out to matter in Chapter~\ref{chap:results}. During training, the inference networks see the observation $y_t$ through $A_t$; when forecasting, $y_{T+1}$ is of course unknown. If the training objective allows it, the inference networks can pass information about $y_t$ into the hidden states, information that the model will not have when it forecasts. The \acro{kl} term is what limits this.
+
+\section{Forecasting}
+\label{sec:model-forecast}
+
+To forecast day $T+1$, the model first runs through the window and draws the hidden states $z_T^{(s)}$ and $d_T^{(s)}$ from the approximate distributions. It then projects them one step ahead with the generative model: a regime $d_{T+1}^{(s)}$ is drawn from row $d_T^{(s)}$ of $\Gamma$, a latent state $z_{T+1}^{(s)}$ from \eqref{eq:transition}, and a return from \eqref{eq:emission}. Repeating this for $s = 1, \dots, S$ approximates the forecast distribution by its samples~\cite[eq.~22]{xu2025}:
+\begin{equation}
+  p(y_{T+1} \mid x_{1:T}, y_{1:T}) \approx \frac{1}{S} \sum_{s=1}^{S} p\bigl(y_{T+1} \mid z_{T+1}^{(s)}, h_{T+1}\bigr),
+\end{equation}
+from which the prediction interval is read off (Section~\ref{sec:training}). Note that the regime of the next day is drawn from $\Gamma$ alone: the only route by which recent market behaviour affects the regime forecast is the inferred regime $d_T^{(s)}$ of the last observed day.
+
+\section{Implementation and Deviations from the Paper}
+\label{sec:model-impl}
+
+We implemented \dsm{} from scratch in PyTorch~\cite{paszke2019}. Where the paper and the authors' public code~\cite{ds3mcode} differ, we follow the code, so that the published results can be reproduced. The differences are listed in Table~\ref{tab:deviations}. Two of them matter later. First, the code forces every diagonal entry of $\Gamma$ to be at least 0.5, so a regime can never be left with probability above one half. Second, every small network in the code has hidden layers as wide as its output, which for a single return series means one unit; this is the source of the dead units found in Section~\ref{sec:res-training}.
+
+\begin{table}
+  \centering
+  \caption{Differences between the paper and the authors' code. Our implementation follows the code.}
+  \label{tab:deviations}
+  \begin{tabular}{p{0.22\textwidth}p{0.33\textwidth}p{0.37\textwidth}}
+    \toprule
+    Component & Paper & Authors' code \\
+    \midrule
+    Transition matrix $\Gamma$ & freely learned & $\tfrac12\,\mathrm{softmax}(\cdot) + \tfrac12 I$, so every $\Gamma_{ii} \ge 0.5$ \\
+    Variance output & networks output $\log \Sigma$ & networks output a standard deviation (softplus) \\
+    Network structure & separate networks for mean and variance & shared trunk with two outputs; hidden width equal to output dimension \\
+    Emission input & a separate $z_t$ per regime & one $z_t$, drawn under the sampled regime, used by every regime \\
+    Initial states & $d_1$ uniform, $z_1 \sim \mathcal{N}(0, 1)$ & $d_0$ uniform, $z_0 = 0$ \\
+    \acro{kl} weighting & rises from 0.01 to 1 & 0.01 for the first half of training, then rises to about 0.51 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Three further points about the authors' code should be mentioned. First, it repeats training until the model uses both regimes on the test data, a step not described in the paper; such a loop hides runs in which a regime is lost, and we do not use it. Second, its early-stopping rule averages all past validation losses and therefore rarely stops training; we train for the full 100 epochs and keep the parameters with the lowest validation loss. Third, we found an error in its evaluation: the regime labels it compares against are shifted by one day relative to the observations being forecast. Our evaluation uses correctly aligned labels.
+
+\section{Replication on Simulated Data}
+\label{sec:model-toy}
+
+Before applying \dsm{} to returns, we checked our implementation on the simulated data the authors use, where the true regimes are known. The series has 2,000 points and switches between a very noisy regime and a quiet one, which last about 20 steps on average. Reproducing it required three clarifications that the paper does not state explicitly. The noise parameter in the paper's simulation formula is a standard deviation, not a variance; the regime labels in the published files are aligned with the observations of the same index; and the code splits the data into the last 500 points for testing and the first 1,500 into 75\% training and 25\% validation, rather than the split described in the text. The quiet regime in the published data is also somewhat calmer than the paper's formula implies, and since the simulation code is not public, we validated our implementation on the published data directly.
+
+\begin{table}
+  \centering
+  \caption{Replication on the authors' simulated data, mean $\pm$ standard deviation over runs. Regime accuracy is the share of test points whose forecast regime matches the true one.}
+  \label{tab:toy}
+  \begin{tabular}{lccc}
+    \toprule
+    & All five runs & Four runs without collapse & Paper \\
+    \midrule
+    \acro{rmse}           & $16.43 \pm 2.26$ & $15.49 \pm 0.99$ & $14.57 \pm 0.35$ \\
+    Regime accuracy       & $0.770 \pm 0.103$ & $0.815 \pm 0.021$ & $0.788 \pm 0.033$ \\
+    90\% coverage (\%)    & $85.3 \pm 1.9$ & $85.9 \pm 1.7$ & not reported \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:toy} compares our results with the paper's. In four of the five runs the model recovers the regimes well: the regime accuracy (0.815) is slightly higher than in the paper, possibly because of the corrected label alignment, and the learned transition matrix is close to the paper's (for example $\Gamma_{11} = 0.93$ and $\Gamma_{22} = 0.84$ in one run, against 0.91 and 0.82). The forecast error is about one point higher and varies more between runs; training had not fully converged after 100 epochs. In the fifth run the model collapsed to a single regime, forecasting the same regime at every test point; the authors' retraining loop would have discarded and silently repeated this run. Finally, the 90\% intervals covered only 83\% to 88\% of the test points in every run, below the nominal level even on data generated by a switching state space model. We conclude that our implementation reproduces the behaviour of \dsm{} on the data it was designed for, and that two weaknesses, sensitivity to the random seed and intervals that are somewhat too narrow, are already visible there.
+
 % Main chapters describing the work go here
 \chapter{Experimental Design}
 \label{chap:design}
@@ -260,7 +384,292 @@ All code, forecasts and the log of results and decisions are publicly available 
 
 \chapter{Results}
 \label{chap:results}
-This chapter is for results
+This chapter presents the results in the order of the design in Chapter~\ref{chap:design}. We first show how \dsm{} behaves when trained on \acro{spy} returns and which configuration the ablation study selects (Section~\ref{sec:res-training}). We then compare its forecasts with the classical baselines (Section~\ref{sec:res-baselines}), apply the two conformal methods (Section~\ref{sec:res-conformal}) and report the yearly refits (Section~\ref{sec:res-refits}). Section~\ref{sec:res-mechanisms} looks for the reasons behind these results, and Section~\ref{sec:res-robustness} checks whether they hold with more Monte Carlo samples and at the 99\% level.
+
+\section{Training \texorpdfstring{DS\textsuperscript{3}M}{DS3M} on SPY}
+\label{sec:res-training}
+
+Trained with the recipe of the authors' code (configuration C1), \dsm{} did not train reliably. In three of the five runs, the validation loss started rising within the first 10 to 30 epochs; the learning rate was then cut again and again until training effectively stopped, so the kept parameters came from a barely trained model. Only one run trained normally. The consequence shows up clearly in the forecasts: coverage during the COVID crash ranged from 0.22 to 0.78 across the five runs, with a mean of 0.44, against 0.80 for \acro{garch}. In other words, the result depended almost entirely on the random seed. Shuffling the training windows and clipping the updates (C2) did not help: the crash coverage stayed at $0.46 \pm 0.22$, and in three of the five runs the training loss at epoch 40 was at or above the value of a model that has learned nothing (Section~\ref{sec:ablation}).
+
+Why did the model fail to learn? Checking the small networks that produce the forecasts gave a clear answer. In C2, eight of the ten regime-specific networks were dead: their single hidden unit output zero for every input, so their forecasts were constant and no learning signal could pass through them. We confirmed this using the model's own latent states, separately on the training, validation and test data, and found the same in every case. More importantly, the same pattern is already present in the untrained models built with the same seeds, and it is identical in C1, C2 and C6, which share their starting values. The units are therefore dead from the start, fixed by the random initialisation, and no change to the training procedure can revive them. This explains the seed lottery: whether a run learns depends on whether its forecasting network happens to start alive. The one run whose forecasting network was alive reached a crash coverage of 0.84. We note that the authors' code repeats training until the model uses both regimes (Chapter~\ref{chap:model}); such a loop would hide this failure.
+
+Widening the networks while keeping a regularisation weight below 1 caused a different failure. In the first runs of C3 and C4, the training loss fell below zero, meaning that the model claimed almost no uncertainty on the training data, while the validation loss became about eight times higher than in earlier runs. With the regularisation term down-weighted, the part of the model that infers the latent state, which sees the actual return during training, could simply copy that return into the latent state, and the wide network read it back. The model was effectively looking at the answer during training, something it cannot do when forecasting. The narrow networks of the original design were too small to exploit this, so the authors' weighting schedule appears to work only because of the bottleneck. Both configurations were stopped on their first run, on the basis of their training and validation behaviour alone; no test results were computed for them.
+
+\begin{table}
+  \centering
+  \caption{Outcome of the ablation study. Requirements and validation loss decide the selection; the test-period crash coverage (mean $\pm$ standard deviation over five runs) is reported only for comparison. C3 and C4 were stopped during their first run.}
+  \label{tab:ablation-results}
+  \begin{tabular}{lcccc}
+    \toprule
+    Configuration & Requirement 1 & Requirement 2 & Validation loss & Crash coverage \\
+    \midrule
+    C1 & not met & not met & \num{14577} & $0.44 \pm 0.21$ \\
+    C2 & not met & not met & \num{15759} & $0.46 \pm 0.22$ \\
+    C3 & \multicolumn{4}{c}{stopped: latent state copies the observed return} \\
+    C4 & \multicolumn{4}{c}{stopped: latent state copies the observed return} \\
+    C5 & met (5 of 5) & met & \num{11590} & $0.80 \pm 0.04$ \\
+    C6 & met (4 of 5) & not met & \num{13591} & $0.48 \pm 0.19$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:ablation-results} summarises the outcome. Only C5, with wide networks and a constant regularisation weight of 1, meets both requirements: all five runs learned (training loss 1.14 to 1.17 at epoch 40), and all ten regime-specific networks are alive. C5 also has the lowest mean validation loss, so it is selected, and the ablation study is closed. Two conclusions follow. First, network width is the decisive factor: at the original width, dead units remain under every training procedure and weighting schedule. Second, the weighting matters as well: with wide networks, a weight below 1 lets the model copy the observed return, so both changes are needed together.
+
+The test results, which played no part in the choice, confirm it. With C5, the crash coverage ranges from 0.74 to 0.84 across the five runs, with a standard deviation of 0.04 instead of 0.21; the dependence on the seed is gone. Over the whole test period, however, C5's intervals are somewhat too narrow, with a coverage of $0.877 \pm 0.011$. We return to this in the following sections.
+
+Two weaknesses of our own criteria became visible during the study, and we record them rather than correct them afterwards. The first requirement has no safety margin: one run of C6 passed it by 0.004 while clearly stuck. And a training loss below the threshold does not prove that a model can forecast, because a model with dead networks can still lower its training loss by letting the inferred regime label each day after seeing it. Neither weakness affects the selection: C5 meets both requirements by a wide margin and ranks first on validation loss.
+
+\section{Comparison with the Classical Baselines}
+\label{sec:res-baselines}
+
+Before comparing forecasts, we check that the baselines behave as the literature leads us to expect. Their estimated parameters (Table~\ref{tab:garch-params}) show the features typical of equity index returns. Volatility is very persistent: $\alpha + \beta$, or $\alpha + \beta + \gamma/2$ for \acro{gjr-garch}, lies between 0.98 and 0.99, so a shock fades only slowly. In \acro{gjr-garch}, $\alpha$ is zero and $\gamma \approx 0.18$, which means that volatility reacts to falls only, not to rises. The Student-$t$ variants find heavy tails, with 7 to 9 degrees of freedom. The baselines are therefore sensible representatives of their class.
+
+\begin{table}
+  \centering
+  \caption{Estimated parameters of the baselines (training period 2000--2015, returns in per cent). Persistence is $\alpha + \beta$ for \acro{garch} and $\alpha + \beta + \gamma/2$ for \acro{gjr-garch}.}
+  \label{tab:garch-params}
+  \begin{tabular}{lcccccc}
+    \toprule
+    Model & $\omega$ & $\alpha$ & $\gamma$ & $\beta$ & Persistence & $\nu$ \\
+    \midrule
+    \acro{garch}-N   & 0.020 & 0.099 & --    & 0.886 & 0.986 & -- \\
+    \acro{garch}-$t$ & 0.014 & 0.102 & --    & 0.892 & 0.993 & 7.36 \\
+    \acro{gjr}-N     & 0.021 & 0.000 & 0.176 & 0.893 & 0.981 & -- \\
+    \acro{gjr}-$t$   & 0.017 & 0.000 & 0.184 & 0.894 & 0.986 & 8.68 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:coverage} shows the coverage of all models by period. The same pattern appears for every model: the intervals contain the return more often than 90\% in the calm year 2019 and less often during the COVID crash and in 2022. This is expected, since every model adapts its intervals only with some delay. Over the whole test period, \dsm{}'s intervals are somewhat too narrow, covering 87.7\% of days instead of 90\%; the Kupiec test rejects correct coverage in three of the five runs, whereas all four baselines pass it. The misses of \dsm{} are, however, not clustered: the Christoffersen test passes in all five runs, as it does for the baselines. In the crash, \dsm{} and \acro{garch} cover about 80\% of days, while \acro{gjr-garch} reaches 86\%.
+
+\begin{table}
+  \centering
+  \caption{Coverage of the 90\% intervals in per cent. \dsm{}: mean $\pm$ standard deviation over five runs.}
+  \label{tab:coverage}
+  \begin{tabular}{lccccc}
+    \toprule
+    Period & \dsm{} & \acro{garch}-N & \acro{garch}-$t$ & \acro{gjr}-N & \acro{gjr}-$t$ \\
+    \midrule
+    2019        & $90.1 \pm 1.5$ & 94.4 & 93.7 & 94.4 & 93.3 \\
+    2020        & $85.6 \pm 2.1$ & 90.1 & 89.7 & 90.9 & 89.7 \\
+    COVID crash & $80.4 \pm 3.8$ & 80.0 & 80.0 & 86.0 & 86.0 \\
+    2021        & $89.0 \pm 1.2$ & 92.1 & 91.7 & 91.3 & 90.5 \\
+    2022        & $85.9 \pm 1.0$ & 86.5 & 86.1 & 88.4 & 88.0 \\
+    2023--2024  & $87.7 \pm 1.1$ & 91.2 & 90.8 & 90.2 & 90.2 \\
+    \midrule
+    Whole test period & $87.7 \pm 1.1$ & 90.9 & 90.5 & 90.9 & 90.3 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+These results also illustrate why the evaluation periods matter. For \acro{garch}, both tests pass over the whole test period, yet the Kupiec test rejects correct coverage within the crash window ($p = 0.035$). A standard backtest over the full six years would declare the model well calibrated and hide its failure exactly when it matters most.
+
+Coverage, however, does not tell which model is better: a model can reach 90\% simply by being wider. Table~\ref{tab:is-fixed} therefore compares the interval scores. Against \acro{garch}, \dsm{} scores lower over the whole test period in all five runs, significantly in two, and it is clearly better in the calm year 2019, significantly in all five runs. In the crash its score is lower in four runs, significantly in one or two. In 2022 the picture reverses: \acro{garch} scores lower in every run, significantly in two. Against \acro{gjr-garch}, the advantage disappears. Over the whole test period and in the crash, the scores are almost equal and no difference is significant. \dsm{} remains better in 2019 and worse in 2022.
+
+\begin{table}
+  \centering
+  \caption{Mean interval score ($\times 100$, lower is better) of the 90\% intervals. \dsm{}: mean over five runs. In brackets: number of runs in which \dsm{} is significantly better / worse than the baseline (Diebold--Mariano test, 5\% level).}
+  \label{tab:is-fixed}
+  \begin{tabular}{lccccc}
+    \toprule
+    Period & \dsm{} & \acro{garch}-N & \acro{garch}-$t$ & \acro{gjr}-N & \acro{gjr}-$t$ \\
+    \midrule
+    Whole test period & 4.57  & 4.67 [2/0]  & 4.68 [2/0]  & 4.55 [0/0]  & 4.57 [0/0] \\
+    2019              & 3.18  & 3.50 [5/0]  & 3.49 [5/0]  & 3.38 [5/0]  & 3.36 [3/0] \\
+    COVID crash       & 17.23 & 18.78 [1/0] & 18.95 [2/0] & 17.31 [0/0] & 17.37 [0/0] \\
+    2022              & 6.70  & 6.42 [0/2]  & 6.45 [0/2]  & 6.43 [0/2]  & 6.47 [0/2] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Figure~\ref{fig:episodes} shows what lies behind these numbers. During the crash, the intervals of \dsm{} are much narrower than those of \acro{gjr-garch}; several of the largest falls in March 2020 lie outside \dsm{}'s interval but inside \acro{gjr-garch}'s. \acro{Gjr-garch} is wide and safe, \dsm{} is narrow and pays for its misses, and in the interval score the two strategies end up level. In 2022 the two intervals are similar for most of the year, and both miss several sharp falls in May and June.
+
+\begin{figure}
+  \centering
+  \includegraphics{figures/fig_episodes}
+  \caption{90\% intervals of \dsm{} and \acro{gjr}-N during the COVID crash (top) and in 2022 (bottom). The \dsm{} run shown is the one with the median interval score in the crash; its intervals are based on 1,000 samples.}
+  \label{fig:episodes}
+\end{figure}
+
+To summarise: \dsm{} beats the symmetric \acro{garch} model, but only matches \acro{gjr-garch}, which differs from \acro{garch} by a single parameter for the response to falls. \dsm{} is better in calm periods and worse in the persistent stress of 2022. Section~\ref{sec:res-mechanisms} looks at why.
+
+\section{Conformal Recalibration}
+\label{sec:res-conformal}
+
+Before running the conformal methods, we wrote down what we expected, based on one observation. In the calibration period 2016--2018, one of the calmest stretches in the history of the S\&P~500, every model covered more than 90\% of days: the baselines between 93\% and 94\%, \dsm{} between 90\% and 94\% depending on the run. Split conformal learns a single factor from this period, so it would narrow the intervals and make the test-period coverage worse. \acro{Aci}, which adjusts as the test period unfolds, should bring the coverage back towards 90\%. If both happened, this would directly show the failure of the exchangeability assumption when market conditions change.
+
+Both expectations were confirmed (Table~\ref{tab:conformal}). Split conformal chose factors below 1 for every baseline (0.86 to 0.91) and for four of the five \dsm{} runs, and it lowered the coverage of every model, overall and in both stress periods. Over the whole test period, the Kupiec test now rejects correct coverage for every baseline and for all five \dsm{} runs. Split conformal therefore makes the forecasts worse, not better. \acro{Aci}, in contrast, brings every model to almost exactly 90\% over the whole test period, and the Kupiec test passes for all of them. For \dsm{} it also raises the crash coverage from 80\% to 85\% and the 2022 coverage from 86\% to 89\%, the largest gains of any model. For \acro{gjr-garch}, whose raw intervals already adapt quickly, \acro{aci} adds nothing in the crash and in fact loses one day there.
+
+\begin{table}
+  \centering
+  \caption{Coverage of the 90\% intervals in per cent, without recalibration (raw), with split conformal and with \acro{aci}. \dsm{}: mean over five runs.}
+  \label{tab:conformal}
+  \begin{tabular}{llccc}
+    \toprule
+    Model & Method & Whole test period & COVID crash & 2022 \\
+    \midrule
+    \dsm{} & raw   & 87.7 & 80.4 & 85.9 \\
+           & split & 85.8 & 78.0 & 84.3 \\
+           & \acro{aci} & 89.9 & 85.2 & 89.1 \\
+    \midrule
+    \acro{garch}-N & raw   & 90.9 & 80.0 & 86.5 \\
+                   & split & 86.9 & 76.0 & 80.5 \\
+                   & \acro{aci} & 90.0 & 78.0 & 87.6 \\
+    \midrule
+    \acro{garch}-$t$ & raw   & 90.5 & 80.0 & 86.1 \\
+                     & split & 87.7 & 76.0 & 82.9 \\
+                     & \acro{aci} & 90.0 & 80.0 & 88.0 \\
+    \midrule
+    \acro{gjr}-N & raw   & 90.9 & 86.0 & 88.4 \\
+                 & split & 85.7 & 78.0 & 80.1 \\
+                 & \acro{aci} & 89.9 & 84.0 & 87.3 \\
+    \midrule
+    \acro{gjr}-$t$ & raw   & 90.3 & 86.0 & 88.0 \\
+                   & split & 86.2 & 80.0 & 81.3 \\
+                   & \acro{aci} & 89.9 & 84.0 & 88.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+How do the models compare once both are recalibrated with \acro{aci}? Table~\ref{tab:is-aci} repeats the comparison of interval scores. Against \acro{garch}, the crash advantage of \dsm{} becomes clear: its score is lower in all five runs, by about 13\%, and the difference is significant in three or four of them. This result does not depend on the number of lags used in the variance estimate: three runs are significant at every setting we tried, from 0 to 10 lags. Against \acro{gjr-garch}, the picture stays as before. In the crash \dsm{} still scores lower in four runs, but only one of them is significant. Over the whole test period no difference is significant, \dsm{} keeps its advantage in 2019, and in 2022 \acro{gjr}-N is significantly better in up to three runs.
+
+\begin{table}
+  \centering
+  \caption{Mean interval score ($\times 100$) after \acro{aci}. \dsm{}: mean over five runs. In brackets: number of runs in which \dsm{} is significantly better / worse than the baseline.}
+  \label{tab:is-aci}
+  \begin{tabular}{lccccc}
+    \toprule
+    Period & \dsm{} & \acro{garch}-N & \acro{garch}-$t$ & \acro{gjr}-N & \acro{gjr}-$t$ \\
+    \midrule
+    Whole test period & 4.59  & 4.69 [0/0]  & 4.69 [0/0]  & 4.57 [0/0]  & 4.60 [0/0] \\
+    2019              & 3.21  & 3.42 [3/0]  & 3.43 [3/0]  & 3.32 [2/0]  & 3.34 [2/0] \\
+    COVID crash       & 16.83 & 19.39 [4/0] & 19.27 [3/0] & 17.60 [1/0] & 17.65 [1/0] \\
+    2022              & 6.75  & 6.51 [0/0]  & 6.51 [0/1]  & 6.49 [0/3]  & 6.52 [0/2] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Two conclusions follow. First, on non-stationary data, a recalibration method that assumes exchangeability can do harm: split conformal made every model worse, because the calm calibration period did not resemble the test period. A method that adapts over time, such as \acro{aci}, repairs the average coverage for every model. Second, \acro{aci} helps \dsm{} more than it helps \acro{gjr-garch}, but not enough to change the overall verdict: after recalibration, \dsm{} clearly beats symmetric \acro{garch} in the crash, and it still only matches \acro{gjr-garch}.
+
+\section{Walk-Forward Refits}
+\label{sec:res-refits}
+
+We first check reproducibility. The 2019 refit uses the same data and seeds as the main model, and it reproduces its learned transition matrix exactly in all five runs. Differences between the two in 2019 therefore come only from Monte Carlo sampling, which makes 2019 a useful yardstick for how large random differences are: about 0.5 percentage points in coverage and 0.01 in the interval score.
+
+Does refitting help \dsm{}? Table~\ref{tab:refit-ds3m} compares the refitted model with the fixed one. Over the whole test period, coverage rises from 87.7\% to 88.8\%, and the interval score is lower in four of the five runs, although significantly so in only one. Refitting never makes \dsm{} significantly worse, in any period or run. The clearest gain is in 2022, where coverage rises from 85.9\% to 88.5\% in all five runs. Was this gain earned by better intervals, or simply bought by wider ones? To find out, we widened the fixed model's intervals until their average width matched the refitted ones. This raises the 2022 coverage only to 86.7\%, so about 70\% of the gain comes from placing the intervals better, not from making them wider. In 2023--2024 the answer is the opposite: the widened fixed intervals cover 89.8\%, slightly more than the refitted ones, so there the gain is width alone. As expected before the experiment, refitting changes nothing in the COVID crash, since the model used for 2020 had never seen a crash.
+
+\begin{table}
+  \centering
+  \caption{\dsm{}, fixed model versus yearly refits: coverage in per cent and interval score ($\times 100$), means over five runs. Last column: number of runs in which the refit has a significantly lower / higher interval score.}
+  \label{tab:refit-ds3m}
+  \begin{tabular}{lccccc}
+    \toprule
+    & \multicolumn{2}{c}{Coverage} & \multicolumn{2}{c}{Interval score} & \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+    Period & Fixed & Refit & Fixed & Refit & Significant \\
+    \midrule
+    Whole test period & 87.7 & 88.8 & 4.57  & 4.54  & 1/0 \\
+    2019              & 90.1 & 90.7 & 3.18  & 3.19  & 0/0 \\
+    2020              & 85.6 & 85.1 & 7.39  & 7.29  & 0/0 \\
+    COVID crash       & 80.4 & 80.8 & 17.23 & 16.75 & 0/0 \\
+    2021              & 89.0 & 89.3 & 3.35  & 3.29  & 0/0 \\
+    2022              & 85.9 & 88.5 & 6.70  & 6.64  & 0/0 \\
+    2023--2024        & 87.7 & 89.5 & 3.40  & 3.40  & 0/0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Refitting also improves the overall calibration of \dsm{}: the Kupiec test now rejects correct coverage in one run instead of three. One more observation concerns the transition matrix. Within a run, the persistence of the first regime changes little from one refit to the next, by 0.004 to 0.12, while across runs in the same year it differs by 0.19 to 0.31. The learned regime persistence is therefore determined more by the random starting point than by the data, a first sign that the regimes carry little information (Section~\ref{sec:res-mechanisms}).
+
+The baselines respond to refitting differently. Their re-estimated parameters react faster to recent shocks ($\alpha$ or $\gamma$ up, $\beta$ down) and find heavier tails than the fixed fit. In the crash this helps every baseline, lowering the interval score by 3 to 4\%, significantly for \acro{garch}-N and both \acro{gjr-garch} variants. Interestingly, the model used for 2020 had not seen a crash either; the gain comes from the faster reactions learned from 2016--2019. In 2022, however, refitting makes \acro{gjr-garch} significantly worse: its refitted intervals are slightly narrower and miss more falls. Over the whole test period, no baseline improves significantly. For the baselines, yearly refitting is therefore not a free improvement either: it trades a faster response to sudden shocks for a weaker fit to persistent stress.
+
+The fair comparison is between models that are all refitted (Table~\ref{tab:is-refit}). Against \acro{garch}, refitted \dsm{} is better over the whole test period, significantly in two or three runs, and much better in the calm years 2019 and 2021. Against \acro{gjr-garch}, the result is again a tie: no significant difference over the whole test period or in the crash, an advantage for \dsm{} in the calm years, and lower scores for \acro{gjr-garch} in 2022 and 2023--2024 that are no longer significant. After \acro{aci}, the picture is the same, and refitted \dsm{} with \acro{aci} reaches the lowest crash score of any configuration in this study (16.40).
+
+\begin{table}
+  \centering
+  \caption{Interval score ($\times 100$) when all models are refitted yearly, without recalibration. \dsm{}: mean over five runs. In brackets: number of runs in which \dsm{} is significantly better / worse.}
+  \label{tab:is-refit}
+  \begin{tabular}{lccccc}
+    \toprule
+    Period & \dsm{} & \acro{garch}-N & \acro{garch}-$t$ & \acro{gjr}-N & \acro{gjr}-$t$ \\
+    \midrule
+    Whole test period & 4.54  & 4.65 [2/0]  & 4.67 [3/0]  & 4.54 [0/0]  & 4.57 [0/0] \\
+    2019              & 3.19  & 3.48 [5/0]  & 3.47 [5/0]  & 3.35 [3/0]  & 3.34 [3/0] \\
+    COVID crash       & 16.75 & 18.01 [1/0] & 18.41 [1/0] & 16.79 [0/0] & 16.92 [0/0] \\
+    2021              & 3.29  & 3.54 [5/0]  & 3.54 [5/0]  & 3.40 [2/0]  & 3.40 [2/0] \\
+    2022              & 6.64  & 6.47 [0/0]  & 6.49 [0/0]  & 6.47 [0/0]  & 6.56 [0/0] \\
+    2023--2024        & 3.40  & 3.44 [0/0]  & 3.44 [0/0]  & 3.36 [0/0]  & 3.38 [0/0] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+So, does yearly refitting solve the problem of a fixed regime structure? Partly. It helps \dsm{} in a new, persistent regime such as 2022, and it removes the significant losses to \acro{gjr-garch} seen with fixed models. But it cannot anticipate a sudden crash, and it can make the intervals wider than needed in calmer years. Across all four settings, fixed or refitted and with or without \acro{aci}, the main result stays the same: \dsm{} is never better than \acro{gjr-garch} over the whole test period, it is consistently better in calm years, and consistently worse in 2022.
+
+\section{Why: Mechanisms Behind the Results}
+\label{sec:res-mechanisms}
+
+The comparisons so far tell us where \dsm{} wins and loses, but not why. We added three analyses, after the main results were known, to answer three questions. What makes \dsm{}'s intervals better in calm years and worse in 2022? Why does it beat \acro{garch} but not \acro{gjr-garch}? And does it actually use its regimes?
+
+\subsection{Sharpness versus tail misses}
+
+The interval score is the sum of three parts: the width of the interval, a penalty for returns below it, and a penalty for returns above it. Splitting the score into these parts shows how each model earns or loses its score (Figure~\ref{fig:decomposition}). In every period, \dsm{}'s intervals are narrower than those of \acro{gjr-garch}, and its miss penalties are larger. In the calm years, the saving in width outweighs the extra penalties: in 2019 its intervals are about 12\% narrower, which is why its total score is lower. In 2022 the widths are almost equal, and the difference comes from the falls: \dsm{} misses more of them (23.8 days against 20) and by more, so about three quarters of its 0.27 gap to \acro{gjr}-N is extra penalty below the interval. In the crash the two models follow opposite strategies that end up level: \dsm{} is narrow and pays for its misses, while \acro{gjr-garch} is wide and misses almost none of the large rebounds.
+
+\begin{figure}
+  \centering
+  \includegraphics{figures/fig_decomposition}
+  \caption{Interval score of the 90\% intervals split into width, penalty for returns below the interval and penalty for returns above it, for \dsm{} (mean over five runs) and \acro{gjr}-N, fixed models. The crash has its own scale.}
+  \label{fig:decomposition}
+\end{figure}
+
+A second pattern appears in where the misses fall. The classical models miss mostly on the downside (\acro{gjr}-N: 87 days below the interval, 50 above), as expected for symmetric intervals around a constant mean when large falls are more common than large rises. \dsm{}'s misses are almost balanced (102 below, 84 above), so it misses many more rallies than the classical models. In short, the strength of \dsm{} is sharpness, narrow intervals, and its cost is misses in both tails; the strength of \acro{gjr-garch} is the tails, especially the downside. Refitting changes the 2022 picture in an instructive way: refitted \dsm{} misses fewer falls than \acro{gjr}-N, but only by being wider, so its remaining gap in 2022 is almost entirely width.
+
+\subsection{Learned asymmetry}
+
+Why does \dsm{} beat \acro{garch} but not \acro{gjr-garch}? The two baselines differ only in how volatility responds to falls and rises, which suggests that \dsm{} may have learned the same asymmetry. To test this, we measured how each model's interval width responds to the previous day's return, in the spirit of the news-impact curves of \textcite{engle1993}. We regressed the daily change in log interval width on the size of the previous day's fall and the size of its rise, as two separate variables, using the fixed models over the whole test period and Newey--West standard errors. The two baselines serve as a check of the method, since their answer is known.
+
+\begin{figure}
+  \centering
+  \includegraphics{figures/fig_news_impact}
+  \caption{Fitted response of the interval width to the previous day's return, for the five \dsm{} runs and the two baselines. Most daily returns lie within $\pm 2\%$; the outer parts of the curves extrapolate the fitted lines.}
+  \label{fig:news-impact}
+\end{figure}
+
+The check works (Figure~\ref{fig:news-impact}): \acro{gjr}-N widens its intervals after falls and does not respond to rises, as its zero $\alpha$ implies, while \acro{garch}-N widens after both. \dsm{} widens after falls by about as much as \acro{gjr-garch}, in all five runs. After rises it goes further: its intervals narrow, by 20\% to 35\% after a rise of 4\%, whereas \acro{gjr-garch} stays unchanged and \acro{garch} even widens. The difference between the responses to falls and rises is significant in every run ($p < 0.001$). \dsm{} has therefore learned the leverage effect from 20-day windows of returns alone, without it being built into the model, and in a stronger form than \acro{gjr-garch}: its behaviour resembles that of option-implied volatility, which tends to fall on days when the market rises. This explains the main comparison: \dsm{}'s advantage over symmetric \acro{garch} comes largely from an asymmetry that \acro{gjr-garch} captures with a single parameter. It is also consistent with the many missed rallies above: narrowing the interval after a rise is risky when large rebounds follow, as they did in March and April 2020.
+
+\subsection{Regime usage}
+
+Does \dsm{} use its regimes at all? For each test day, we estimated the probability that the model assigns to regime 1 from 200 draws of its inferred regime, and compared it with the share of time that the transition matrix alone implies for regime 1, its stationary probability $\pi_1$. If the regimes carried information, the probability should move with market conditions, for example rising during the crash.
+
+It does not (Figure~\ref{fig:regimes}). In every run, the probability stays flat at the level implied by $\Gamma$: the mean posterior probability differs from $\pi_1$ by at most 0.015, and we predicted these levels from the saved transition matrices before inspecting three of the five runs. In four runs, regime 1 is never more likely than regime 0 on any day. In the fifth, the probability sits just above 0.5 on every day, which explains why an earlier, cruder measure based on a majority vote suggested that this run switched between regimes: the vote simply flipped at random around 0.5. Two runs show a faint trace of signal, a rise of 0.02 to 0.03 during the crash, which changes the forecast probability by about 0.01 and is negligible.
+
+\begin{figure}
+  \centering
+  \includegraphics{figures/fig_regimes}
+  \caption{Daily posterior probability of regime 1 for the five \dsm{} runs (fixed models), with the stationary probability $\pi_1$ implied by each run's transition matrix. The COVID crash is shaded.}
+  \label{fig:regimes}
+\end{figure}
+
+The regime layer of \dsm{} is therefore not used on \acro{spy}: every forecast mixes the two regime networks in fixed proportions. Everything useful that the model does, its volatility tracking, the asymmetric response and the sharp intervals in calm years, comes from its continuous part, the recurrent encoder and the continuous latent state. On this data, \dsm{} behaves as a deep continuous state space model, and it matches \acro{gjr-garch} without using the switching mechanism that gives it its name.
+
+\section{Robustness: More Samples and 99\% Intervals}
+\label{sec:res-robustness}
+
+All results so far use 200 Monte Carlo samples per forecast. Repeating the forecasts of \dsm{} with 1,000 samples, as planned in Section~\ref{sec:evaluation}, raises a point we had not anticipated. The 90\% results all change in the same direction: coverage goes up (from 87.7\% to 88.4\% over the whole test period, and from 85.9\% to 87.4\% in 2022) and the interval score goes down (from 4.57 to 4.52 overall, and from 17.23 to 16.83 in the crash). These changes are larger than the random differences measured in 2019 (Section~\ref{sec:res-refits}) and always point the same way, so they are not noise but a systematic effect. The reason is that the interval endpoints estimated from a limited number of samples jitter around their true values, and this jitter costs on average. Jittering an endpoint inward loses more coverage than jittering it outward gains, because there are fewer returns further out in the tails, and the interval score penalises the jitter in both directions. The classical models, whose intervals follow exactly from the model, do not pay this cost. The main analysis is therefore slightly conservative for \dsm{}.
+
+Does this change any conclusion? No verdict reverses. Against \acro{garch}, the advantage of \dsm{} becomes clearer: with fixed models it is now significantly better over the whole test period in all five runs instead of two. Against \acro{gjr}-N, the overall comparison remains a tie with no significant run, although \dsm{}'s mean score is now lower in four of the five runs; against refitted \acro{gjr}-$t$, \dsm{} is significantly better overall in two runs. 2022 remains the period where \acro{gjr}-N is better. The main conclusion therefore holds, and if anything becomes slightly stronger: at the 90\% level, \dsm{} matches \acro{gjr-garch} and is at most marginally better over the whole test period.
+
+The 99\% intervals tell a different story (Figure~\ref{fig:tails}). A correct 99\% interval should miss on 1\% of days, about 15 of the 1,510 test days. The fixed \dsm{} misses on 2.6\% of days on average, between 1.9\% and 3.2\% depending on the run, and the Kupiec test rejects correct coverage in all five runs. Refitting lowers the miss rate to 1.9\%, but four runs are still rejected. Among the baselines, only the Student-$t$ variants are calibrated: \acro{garch}-$t$ and \acro{gjr}-$t$ pass the test, fixed and refitted, while the normal variants fail. At this level, the shape of the tails finally matters. In the crash, for example, the interval score of \acro{garch} drops from 34.9 with normal errors to 29.1 with Student-$t$ errors.
+
+\begin{figure}
+  \centering
+  \includegraphics{figures/fig_tails}
+  \caption{Miss rates of the 90\% and 99\% intervals over the whole test period, with 1,000 samples for \dsm{} (one dot per run). Filled: fixed models; hollow: yearly refits. The vertical line marks the nominal miss rate, and the shaded band the range not rejected by the Kupiec test at the 5\% level.}
+  \label{fig:tails}
+\end{figure}
+
+The interval scores at the 99\% level, where a miss costs 200 times its distance instead of 20, show the same weakness. The fixed \dsm{} has the highest score over the whole test period (8.34, against 8.03 to 8.16 for the baselines), and the refitted one only ties with them (8.09, against 8.06 to 8.14). \dsm{} remains better in the calm years, but in 2022, and against the Student-$t$ models in the crash, it is worse. This completes the picture of Section~\ref{sec:res-mechanisms}. The uncertainty estimates of \dsm{} are informative in the body of the distribution, where its sharp intervals pay off, but not in the extreme tails, where it behaves like a model with normal errors despite its mixture structure. At the 90\% level its sharpness and its tail misses roughly balance; at the 99\% level, where misses are penalised ten times more, the tails dominate.
+
+One caveat applies. The 0.5\% and 99.5\% quantiles rest on only about five of the 1,000 samples, so the jitter that costs \dsm{} at the 90\% level costs it more here. Judging by the size of the effect at 90\%, the true miss rate of \dsm{} may be a few tenths of a percentage point lower than measured. With about 39 misses observed against 15 expected for the fixed model, this would not change the rejections.
 
 % Optional chapters
 %\chapter{Economic Study}
