@@ -111,7 +111,11 @@ This chapter describes the model studied in this thesis, the Deep Switching Stat
 
 A \emph{state space model} assumes that the observations we see, here daily returns, are driven by a hidden state that we do not see. The model describes how this state evolves over time and how it produces each observation; forecasting then means inferring the current state from past observations and projecting it one step ahead. In finance, a classic example is the Markov-switching model of \textcite{hamilton1989}, in which the hidden state is a \emph{regime}, for example a calm market and a turbulent one, and the economy switches between regimes with fixed probabilities.
 
-\dsm{} combines this idea with neural networks. It has three kinds of state: a discrete regime $d_t$, which switches according to a Markov chain; a continuous latent state $z_t$, which evolves smoothly within a regime; and a deterministic summary $h_t$ of the past observations, produced by a recurrent neural network. The regime decides which set of neural networks governs the latent state and the observations at time $t$. The appeal for financial data is clear: if markets really alternate between distinct regimes, a model that can detect a switch and change its behaviour accordingly should produce better uncertainty estimates than a model with a single, fixed structure. Whether this happens on real returns is the question of this thesis.
+\dsm{} combines this idea with neural networks. It has three kinds of state: a discrete regime $d_t$, which switches according to a Markov chain; a continuous latent state $z_t$, which evolves smoothly within a regime; and a deterministic summary $h_t$ of the past observations, produced by a recurrent neural network. The regime decides which set of neural networks governs the latent state and the observations at time $t$.
+
+Why add a recurrent network instead of using a simple state space model? In a simple state space model, everything the model knows about the past must be carried by a small hidden state, which moves forward by a fixed rule, usually linear. Any pattern the forecaster should react to has to be built into that rule in advance, as \acro{garch} builds in volatility clustering and \acro{gjr-garch} adds the response to falls. A recurrent network removes this restriction. It reads the recent returns, in our setup the last 20 trading days, and learns its own summary of them, so patterns such as clustering or a different reaction to falls and rises can be learned from the data rather than specified by hand. The two parts also divide the work. The recurrent summary $h_t$ is deterministic and carries what can be predicted from the past, while the random latent state $z_t$ carries what cannot, so only the part that is truly unknown should produce uncertainty. Our expectation was therefore that the recurrent network would let the model learn the dynamics of volatility freely, and the regimes would handle sudden changes on top of them.
+
+The appeal of the regimes for financial data is clear: if markets really alternate between distinct regimes, a model that can detect a switch and change its behaviour accordingly should produce better uncertainty estimates than a model with a single, fixed structure. Whether this happens on real returns is the question of this thesis.
 
 \section{Generative Model}
 \label{sec:model-gen}
@@ -751,6 +755,16 @@ These conclusions have limits. They rest on one asset, a one-day forecast horizo
 
 \chapter{Future Work}
 \label{chap:future}
+The conclusions in Chapter~\ref{chap:conclusions} have clear limits, and each points to a natural next step. We list them in order of how directly they follow from our results.
+
+\begin{itemize}
+  \item \emph{Remove the regimes.} On \acro{spy}, the regime layer of \dsm{} was not used, and all useful behaviour came from the recurrent network and the continuous latent state. The most direct test of this finding is to train the same model with a single regime. If it performs as well, the regimes add cost and no value on this data; if it performs worse, the regimes contribute something that our analysis of the regime probabilities did not detect.
+  \item \emph{Make the regimes informative.} If regimes are to be kept, the model needs a reason to use them. Options include giving the regime network information it cannot get from returns alone, such as option-implied volatility, letting the switching probabilities change with market conditions instead of fixing them, and trying more than two regimes.
+  \item \emph{Heavier tails.} At the 99\% level only the Student-$t$ baselines were calibrated, and \dsm{}'s tails were too thin. Replacing the normal distribution of the observations with a Student-$t$ distribution is a small change to the model, and the most likely fix for its extreme intervals.
+  \item \emph{Exact interval endpoints.} With a limited number of Monte Carlo samples, the estimated endpoints jitter and cost \dsm{} coverage and score. Computing the endpoints from the mixture of the sampled normal distributions, instead of from the sampled returns, would remove most of this cost without more samples.
+  \item \emph{More data.} Our results rest on one asset and a one-day horizon. Repeating the study on other indices, single stocks, other asset classes such as currencies or cryptocurrencies, and longer horizons would show how general they are. The analyses that explain our results were added after the main results were known; testing them on new data, for example the returns of 2025 onwards, would turn these explanations into confirmed findings.
+  \item \emph{Other recalibration methods.} \acro{Aci} repaired the average coverage of every model. Variants that adapt the step size, such as the aggregated version used by \textcite{lu2025}, may react faster in a crash, and applying \acro{aci} at the 99\% level would show whether it can also repair the tails.
+\end{itemize}
 
 \printbibliography
 
