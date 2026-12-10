@@ -36,6 +36,7 @@
 
 % English summary (mandatory, max. half a page)
 \begin{abstract}
+  Forecasting the uncertainty of daily stock returns matters more than forecasting their direction, which is close to unpredictable. This thesis asks whether the Deep Switching State Space Model (\dsm{}), which combines a recurrent neural network, a continuous hidden state and switching regimes, gives better prediction intervals for daily returns than the classical \acro{garch} and \acro{gjr-garch} models. Using daily returns of the \acro{spy} fund from 2000 to 2024, we test all models on 2019--2024, a period that includes the COVID crash and the decline of 2022, with formal coverage tests, interval scores and significance tests across five training runs. With the authors' settings, \dsm{} does not train reliably, because its small forecasting networks often start with a dead unit; wider networks with full regularisation fix this. The trained model beats \acro{garch} but only matches \acro{gjr-garch}: its intervals are sharper in calm years, but it misses more falls in persistent stress, and at the 99\% level its tails are too thin. It learns the leverage effect from returns alone, in a stronger form than \acro{gjr-garch}, but does not use its regimes, so on this data it behaves as a deep continuous state space model. Split conformal prediction, calibrated on a calm period, makes every model worse, while adaptive conformal inference brings every model close to 90\% coverage. Re-estimating the models each year helps \dsm{} in 2022 but not in the crash, and does not change the overall verdict.
 \end{abstract}
 
 \begin{document}
@@ -45,6 +46,50 @@
 
 \chapter{Introduction}
 \label{chap:intro}
+How much could the market move tomorrow? For anyone who holds stocks, manages risk or sets capital requirements, this question matters more than which way it will move. The direction of a daily return is close to unpredictable, but its likely size is not: calm days tend to follow calm days, and turbulent days follow turbulent ones. A useful forecast is therefore not a single number but an interval, a range that should contain tomorrow's return with a stated probability, for example 90\%. Banks and regulators rely on such intervals every day, in the form of Value-at-Risk. An interval that is too narrow underestimates risk exactly when it matters, and one that is too wide is of little use. This thesis is about how well such intervals can be forecast, and whether a modern deep learning model does it better than the classical models built for this task.
+
+\section{Motivation}
+\label{sec:intro-motivation}
+
+For more than thirty years, the standard tool for this problem has been the family of generalised autoregressive conditional heteroskedasticity (\acro{garch}) models~\cite{bollerslev1986}. They describe how volatility rises after large moves and slowly decays, and the \acro{gjr-garch} variant~\cite{glosten1993} adds that falls raise volatility more than rises. These models are simple and remarkably hard to beat~\cite{hansen2005}. Their weakness is that their rules are fixed. Markets, however, pass through distinct periods, and a crash is not just a long series of large shocks under the same rules. A model that adapts slowly gives intervals that are too narrow at the start of a crisis and too wide after it.
+
+Deep state space models promise to address this. They learn from the data how a hidden state evolves and how it produces the observations, instead of fixing these relations in advance. The Deep Switching State Space Model (\dsm{}) of \textcite{xu2025} goes one step further. It combines a recurrent neural network, which learns a summary of the recent past, with a continuous hidden state and a discrete regime that switches over time, as in the classical regime-switching model of \textcite{hamilton1989}. It also produces a full predictive distribution, from which intervals can be drawn. In principle, this is exactly what returns need: flexible dynamics, learned regimes and an honest statement of uncertainty.
+
+In practice, this promise has not been tested where it matters. \dsm{} was evaluated by its authors on series such as unemployment, traffic and electricity demand, and judged by the error of its mean forecast~\cite{xu2025}. For daily returns, whose mean is close to unpredictable, that measure says almost nothing. Whether the intervals of \dsm{} are calibrated on financial returns, whether they beat the classical models, and whether the model actually uses its regimes, are open questions. Chapter~\ref{chap:background} shows that the closest work combines \dsm{} with conformal methods on non-financial data~\cite{lu2025}, while conformal methods on stock returns have not been combined with a model that learns regimes~\cite{aich2026}.
+
+\section{Objectives}
+\label{sec:intro-objectives}
+
+The goal of this thesis is to find out whether the uncertainty estimates of \dsm{} hold up on daily stock returns against \acro{garch} and \acro{gjr-garch}. We use daily returns of the \acro{spy} fund, which follows the S\&P~500, from 2000 to 2024, and test the models on 2019 to 2024, a period that includes the COVID crash of 2020 and the long decline of 2022. We ask four questions:
+
+\begin{enumerate}
+  \item Are the intervals of \dsm{} better than those of \acro{garch} and \acro{gjr-garch}, by formal coverage tests and by interval score, over the whole test period and within periods of stress?
+  \item Does \dsm{} use its regimes, and what has it learned about how volatility responds to rises and falls?
+  \item Can conformal methods, split conformal prediction and adaptive conformal inference (\acro{aci}), repair the intervals of each model?
+  \item Do the answers change when every model is re-estimated each year?
+\end{enumerate}
+
+Throughout, every choice that could affect the results was fixed before the test data was looked at, and where this was not possible, we say so.
+
+\section{Contributions}
+\label{sec:intro-contributions}
+
+The main contributions of this thesis are the following:
+
+\begin{itemize}
+  \item To our knowledge, the first evaluation of \dsm{} on daily stock returns against \acro{garch}-type models, with formal coverage tests, interval scores and significance tests, over the whole test period and within the stress periods of 2020 and 2022.
+  \item The diagnosis of a training failure in the authors' setup. With their settings, whether the model learns depends on the random seed, because the small forecasting networks often start with a dead unit; we identify the cause and a configuration that trains reliably.
+  \item An analysis of why \dsm{} wins and loses. It learns the leverage effect from returns alone, in a stronger form than \acro{gjr-garch}, but does not use its regimes, so on this data it behaves as a deep continuous state space model.
+  \item A comparison of split conformal prediction and \acro{aci} on all models, showing that a calm calibration period makes split conformal harmful, while \acro{aci} repairs the average coverage of every model.
+  \item Open code, forecasts and a log of all results and decisions, so that every result can be reproduced.
+\end{itemize}
+
+In short, \dsm{} beats \acro{garch} but only matches \acro{gjr-garch}: it is better in calm years, worse in the persistent stress of 2022, and its tails are too thin at the 99\% level.
+
+\section{Structure of the Thesis}
+\label{sec:intro-structure}
+
+Chapter~\ref{chap:background} gives the background: what makes the uncertainty of returns hard to forecast, the classical models, deep state space models, how intervals are judged and repaired, and the work closest to ours. Chapter~\ref{chap:model} describes \dsm{} and our implementation of it, including where the authors' code differs from their paper. Chapter~\ref{chap:design} presents the experimental design: the data, the training and selection of \dsm{}, the baselines, the conformal methods, the yearly refits and the evaluation. Chapter~\ref{chap:results} reports the results and the analyses that explain them. Chapter~\ref{chap:conclusions} answers the four questions, and Chapter~\ref{chap:future} lists the next steps.
 
 \chapter{Background Work}
 \label{chap:background}
